@@ -1,0 +1,17 @@
+{
+  "date": "2026-11-03",
+  "unit_tests_passed": 11,
+  "saved_checkpoints_verified": 27,
+  "selected_strategy_cost_summaries_verified": 42,
+  "report_pages": 3,
+  "all_report_pages_visually_inspected": true,
+  "final_test_used": false,
+  "checks": [
+    "Frozen source/proposal hashes",
+    "Paired-seed initialization hashes",
+    "Saved scaler consistency",
+    "Checkpoint inference equals stored weekly weights",
+    "Stored daily results reproduce summary metrics",
+    "Risk-free observations precede interval start"
+  ]
+}

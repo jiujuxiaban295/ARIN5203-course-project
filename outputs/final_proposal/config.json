@@ -1,0 +1,157 @@
+{
+  "assets": [
+    "SPY",
+    "EFA",
+    "EEM",
+    "IEF",
+    "TLT",
+    "GLD"
+  ],
+  "grids": {
+    "Return only": [
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "Risk": [
+      [
+        1.0,
+        0.0
+      ],
+      [
+        5.0,
+        0.0
+      ]
+    ],
+    "Turnover": [
+      [
+        0.0,
+        0.001
+      ],
+      [
+        0.0,
+        0.005
+      ]
+    ],
+    "Risk + Turnover": [
+      [
+        1.0,
+        0.001
+      ],
+      [
+        1.0,
+        0.005
+      ],
+      [
+        5.0,
+        0.001
+      ],
+      [
+        5.0,
+        0.005
+      ]
+    ]
+  },
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "epochs": 10,
+  "block_weeks": 26,
+  "model": {
+    "layers": 1,
+    "d_model": 32,
+    "heads": 4,
+    "feedforward": 64,
+    "dropout": 0.0,
+    "inputs": 18,
+    "outputs": 6
+  },
+  "train_weeks": 625,
+  "train_scored_weeks": 624,
+  "validation_weeks": 156,
+  "training": "2006\u20132017; weekly gross open-to-open returns, within-block population variance",
+  "weekly_rule": "first session of calendar week; previous session close signal; next session open execution",
+  "boundary_rule": "exclude any whole weekly target with start/end outside its split",
+  "risk_free": "FRED DTB3, strictly prior-date observation, 91-day discount-price daily accrual proxy; not a tradable T-bill index",
+  "costs_bps": [
+    0,
+    10,
+    25
+  ],
+  "checkpoint": "max validation net excess Sharpe at 10 bps per seed/candidate",
+  "parameter_selection": "maximize mean validation net excess Sharpe across 3 seeds within each variant",
+  "learning_rate": 0.001,
+  "optimizer": "Adam",
+  "gradient_clip": 1.0,
+  "final_test_used": false,
+  "data_metadata": {
+    "assets": [
+      "SPY",
+      "EFA",
+      "EEM",
+      "IEF",
+      "TLT",
+      "GLD"
+    ],
+    "downloaded_utc": "2026-11-03T07:54:38.492414+00:00",
+    "yfinance_version": "1.2.0",
+    "fred_url": "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3&cosd=2005-01-01&coed=2025-12-31",
+    "price_rows": 5283,
+    "dropped_rows": 0,
+    "first": "2005-01-03 00:00:00",
+    "last": "2025-12-31 00:00:00",
+    "adjusted_open": "Open * Adj Close / Close; vendor adjustment factor",
+    "warmup_year": 2005,
+    "study_years": "2006\u20132025",
+    "missing_close": {
+      "SPY": 0,
+      "EFA": 0,
+      "EEM": 0,
+      "IEF": 0,
+      "TLT": 0,
+      "GLD": 0
+    },
+    "missing_open": {
+      "SPY": 0,
+      "EFA": 0,
+      "EEM": 0,
+      "IEF": 0,
+      "TLT": 0,
+      "GLD": 0
+    },
+    "sha256": {
+      "adjusted_open.csv": "c759b521760efb99ad27f14b53341c0ad7fcaa5b2479461236b2f5e6ee6a5e38",
+      "adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
+      "yahoo_raw.csv": "7a31a68c04137c324c828e1a754d5caf0acf70c2cb843875477e89f20a33c794",
+      "fred_dtb3.csv": "954bc6ba14949c3dc6a872ddf1768a629d5630317e9387434dcb87ea68f6c3b6"
+    },
+    "proposal_sha256": "312e79304eb201a3dc5ff5c84bfef139cb8e159d3a46a4c24743ea854e2d67db"
+  },
+  "selected_penalties": {
+    "Return only": {
+      "risk": 0.0,
+      "turnover": 0.0
+    },
+    "Risk": {
+      "risk": 5.0,
+      "turnover": 0.0
+    },
+    "Turnover": {
+      "risk": 0.0,
+      "turnover": 0.001
+    },
+    "Risk + Turnover": {
+      "risk": 5.0,
+      "turnover": 0.005
+    }
+  },
+  "initial_hashes": {
+    "42": "cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482",
+    "43": "0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4",
+    "44": "5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904"
+  },
+  "runtime_seconds": 47.82928705215454
+}
