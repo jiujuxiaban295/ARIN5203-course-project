@@ -3,6 +3,7 @@
     python final_experiment.py train  --run-id RUN [--smoke]
     python final_experiment.py freeze --run-id RUN
     python final_experiment.py test   --run-id RUN [--allow-code-change REASON]
+    python final_experiment.py stats  --run-id RUN [--attempt N | --validation-dry-run]
 
 Isolation by construction: `train` only ever receives prices, opens and DTB3 quotes up to
 2020-12-31, so nothing after the validation period can reach training, checkpoint choice or
@@ -23,6 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+import sharpe_inference
 from baseline import ROOT, target_weights
 from deepdow.data import InRAMDataset
 from deepdow.layers import SoftmaxAllocator
@@ -34,7 +36,7 @@ OUT_ROOT = ROOT / 'outputs/final'
 VALIDATION_END = SPLITS['validation'][1]
 COSTS = [0, 10, 25]
 SOURCES = ['final_experiment.py', 'final_proposal_experiment.py', 'baseline.py',
-           'transformer_baseline.py', 'transformer_ablation.py']
+           'transformer_baseline.py', 'transformer_ablation.py', 'sharpe_inference.py']
 # Fixed-coefficient ablation; (5, 0.005) is the milestone validation choice, not preregistered.
 CANDIDATES = [dict(method='Return only', arch='transformer', risk=0., turnover=0.),
               dict(method='Risk', arch='transformer', risk=5., turnover=0.),
@@ -68,8 +70,39 @@ PROTOCOL = dict(seeds=[42, 43, 44], epochs=50, learning_rate=.001, optimizer='Ad
                 models={'transformer': dict(layers=1, d_model=32, heads=4, feedforward=64,
                                             dropout=0., inputs=18, outputs=6),
                         'lstm': dict(layers=1, hidden=32, inputs=18, outputs=6)})
-# The statistical protocol is fixed in phase 4; freezing is refused until it is set.
-STATISTICS = None
+# Statistical protocol, fixed in phase 4 before the test period is opened. Freezing copies it
+# into the manifest; the stats command on test results reads only the manifest copy.
+STATISTICS = dict(
+    method='paired studentized circular-block bootstrap (Ledoit and Wolf 2008, Sec. 3.2.2), '
+           'generalized to linear contrasts of Sharpe ratios; implemented in sharpe_inference.py',
+    data='daily net returns minus DTB3 accrual on the common evaluation dates; one shared set of '
+         'resampled day indices per (cost, block size) for every strategy, seed and the risk-free series',
+    statistic='mean over seeds of per-seed daily net excess Sharpe. Neural vs neural: paired by '
+              'seed, weights +1/3 and -1/3. Neural vs deterministic baseline: +1/3 per seed, -1 for '
+              'the baseline. Reported in daily units and annualized by sqrt(252)',
+    original_se='prewhitened Quadratic-Spectral HAC, VAR(1) prewhitening with singular values capped '
+                'at 0.97, Andrews (1991) AR(1) automatic bandwidth, factor T/(T-d)',
+    bootstrap_se='block-based: l = floor(T/b), zeta_j = b^-1/2 * block sum of centered moments',
+    interval='symmetric studentized, Delta +/- q_0.95(|Delta*-Delta|/s*) * s(Delta)',
+    p_value='(#{d* >= d} + 1) / (M + 1)',
+    primary=dict(name='Risk + Turnover vs Return only', a='Risk + Turnover', b='Return only'),
+    secondary=[dict(name=f'Risk + Turnover vs {b}', a='Risk + Turnover', b=b)
+               for b in ['Equal Weight', 'Minimum Variance', 'Mean Variance', 'LSTM']],
+    secondary_correction='Holm over the four secondary p-values, within each cost and block size',
+    exploratory=[dict(name='Risk vs Return only', a='Risk', b='Return only'),
+                 dict(name='Turnover vs Return only', a='Turnover', b='Return only')],
+    exploratory_note='uncorrected; descriptive ablation contrasts only',
+    per_seed='primary contrast for each seed separately (two-series Ledoit-Wolf test), supplementary',
+    primary_cost_bps=10, sensitivity_cost_bps=[0, 25],
+    block_size=20, block_size_sensitivity=[10, 40], repetitions=4999, random_seed=5203, alpha=.05,
+    deviation='fixed block size with sensitivity runs instead of the calibration Algorithm 3.1',
+    report_metrics=['annualized net return', 'annualized volatility', 'net excess Sharpe (DTB3)',
+                    'maximum drawdown', 'mean weekly turnover'],
+    report_aggregation='every seed reported; neural rows also as seed mean and sample SD (SD is not '
+                       'a market confidence interval); deterministic baselines as single values; '
+                       '0, 10 and 25 bps on the same weight paths',
+    interpretation='an interval that covers zero is reported as insufficient evidence of a difference; '
+                   'cost scenarios are sensitivity analyses on the same weight paths, not replications')
 
 
 def make_model(arch):
@@ -397,16 +430,88 @@ def test(run_dir, close, opening, rates, allow_code_change=None):
     return evaluate('test', opening, schedule, strategies, rf, folder)
 
 
+def contrasts(spec, seeds, baselines):
+    """sharpe_inference.Comparison objects for one statistics specification."""
+    def side(method, sign):
+        if method in baselines:
+            return {f'{method}|-1': sign}
+        return {f'{method}|{s}': sign/len(seeds) for s in seeds}
+    rows = []
+    for family, items in [('primary', [spec['primary']]), ('secondary', spec['secondary']),
+                          ('exploratory', spec['exploratory'])]:
+        for item in items:
+            rows.append((family, sharpe_inference.Comparison(
+                item['name'], dict(side(item['a'], 1.), **side(item['b'], -1.)))))
+    primary = spec['primary']
+    for s in seeds:
+        rows.append(('per_seed', sharpe_inference.Comparison(
+            f"{primary['name']} (seed {s})", {f"{primary['a']}|{s}": 1., f"{primary['b']}|{s}": -1.})))
+    return rows
+
+
+def statistics(daily, spec, seeds, baselines):
+    """Run every planned contrast for every cost and block-size setting of `spec`."""
+    out = []
+    settings = [(spec['primary_cost_bps'], spec['block_size'])]
+    settings += [(c, spec['block_size']) for c in spec['sensitivity_cost_bps']]
+    settings += [(spec['primary_cost_bps'], b) for b in spec['block_size_sensitivity']]
+    planned = contrasts(spec, seeds, baselines)
+    for cost, block in settings:
+        part = daily[daily.cost_bps == cost]
+        returns, rf = {}, None
+        for (method, seed), rows in part.groupby(['method', 'seed']):
+            rows = rows.set_index('date').sort_index()
+            returns[f'{method}|{seed}'] = rows.net_return
+            if rf is None:
+                rf = rows.rf_return
+            elif not rows.rf_return.equals(rf):
+                raise ValueError(f'Risk-free series differs for {method} seed {seed}')
+        table = sharpe_inference.run(returns, rf, [c for _, c in planned], block, spec['repetitions'],
+                                     spec['random_seed'], spec['alpha'])
+        table.insert(0, 'family', [f for f, _ in planned])
+        table.insert(1, 'cost_bps', cost)
+        secondary = table.family.eq('secondary')
+        table['holm_p_value'] = np.nan
+        table.loc[secondary, 'holm_p_value'] = sharpe_inference.holm(table.loc[secondary, 'p_value'])
+        table['setting'] = ('primary' if (cost, block) == settings[0] else
+                            'cost_sensitivity' if block == spec['block_size'] else 'block_sensitivity')
+        out.append(table)
+    return pd.concat(out, ignore_index=True)
+
+
+def run_statistics(run_dir, attempt=None, validation_dry_run=False):
+    run_dir = Path(run_dir)
+    protocol = json.loads((run_dir/'experiment_protocol.json').read_text())
+    seeds, baselines = protocol['seeds'], protocol['baselines']
+    if validation_dry_run:
+        daily = pd.read_csv(run_dir/'validation_daily_returns.csv', parse_dates=['date'])
+        result = statistics(daily, STATISTICS, seeds, baselines)
+        folder = run_dir/'diagnostics'; folder.mkdir(exist_ok=True)
+        path = folder/'validation_bootstrap_dryrun.csv'
+    else:
+        manifest = json.loads((run_dir/'freeze_manifest.json').read_text())
+        folder = run_dir/'test'/f'attempt{attempt}'
+        daily = pd.read_csv(folder/'test_daily_returns.csv', parse_dates=['date'])
+        result = statistics(daily, manifest['statistics'], seeds, baselines)
+        path = folder/'bootstrap_results.csv'
+    result.to_csv(path, index=False)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    for name in ['train', 'freeze', 'test']:
+    for name in ['train', 'freeze', 'test', 'stats']:
         cmd = sub.add_parser(name)
         cmd.add_argument('--run-id', required=True)
         cmd.add_argument('--out-root', type=Path, default=OUT_ROOT)
     sub.choices['train'].add_argument('--smoke', action='store_true',
                                       help='2 epochs, seed 42 only; cannot be frozen')
     sub.choices['test'].add_argument('--allow-code-change', metavar='REASON')
+    group = sub.choices['stats'].add_mutually_exclusive_group(required=True)
+    group.add_argument('--attempt', type=int, help='test attempt folder to analyse')
+    group.add_argument('--validation-dry-run', action='store_true',
+                       help='exercise the frozen-to-be protocol on validation returns only')
     args = parser.parse_args()
     run_dir = args.out_root/args.run_id
     if args.command == 'train':
@@ -416,6 +521,11 @@ def main():
         train(run_dir, *load_data(), protocol)
     elif args.command == 'freeze':
         freeze(run_dir)
+    elif args.command == 'stats':
+        result = run_statistics(run_dir, args.attempt, args.validation_dry_run)
+        cols = ['family', 'comparison', 'cost_bps', 'block_size', 'delta_annualized', 'ci_low_annualized',
+                'ci_high_annualized', 'p_value', 'holm_p_value']
+        print(result[result.setting == 'primary'][cols].to_string(index=False))
     else:
         print(test(run_dir, *load_data(), args.allow_code_change).query('cost_bps == 10').to_string())
 

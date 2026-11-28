@@ -153,6 +153,20 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual([e['attempt'] for e in log], [1, 2])
             self.assertTrue((run/'test/attempt2/test_metrics.csv').exists())
 
+            # The planned statistics run on the test attempt with one shared resample per setting.
+            daily = pd.read_csv(run/'test/attempt1/test_daily_returns.csv', parse_dates=['date'])
+            spec = dict(fe.STATISTICS, repetitions=99, exploratory=[],
+                        secondary=[s for s in fe.STATISTICS['secondary']
+                                   if s['b'] in METHODS])
+            stats = fe.statistics(daily, spec, [42], fe.BASELINES)
+            self.assertEqual(stats.setting.value_counts().to_dict(),
+                             {'primary': 6, 'cost_sensitivity': 12, 'block_sensitivity': 12})
+            self.assertTrue(stats.loc[stats.family != 'secondary', 'holm_p_value'].isna().all())
+            self.assertTrue((stats.loc[stats.family == 'secondary', 'holm_p_value']
+                             >= stats.loc[stats.family == 'secondary', 'p_value']).all())
+            with self.assertRaises(ValueError):
+                fe.statistics(daily, fe.STATISTICS, [42], fe.BASELINES)  # 'Risk' was not trained here
+
             close, opening, rates = (d.copy() for d in self.data)
             close.iloc[300] *= 1.01
             with self.assertRaises(ValueError):
