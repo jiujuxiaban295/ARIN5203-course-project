@@ -1,2 +1,8 @@
 .venv/
 __pycache__/
+final_report/*.aux
+final_report/*.log
+final_report/*.fls
+final_report/*.fdb_latexmk
+final_report/*.out
+dist/

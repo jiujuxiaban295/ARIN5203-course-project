@@ -1,0 +1,422 @@
+% ARIN5203 Final Report (6-8 pages, course CVPR 2022 template).
+% Numbers in the text come from tables/numbers.tex, and tables/*.tex and figures/* are generated
+% by make_final_figures.py from outputs/final/v1_50ep. Do not type result numbers by hand.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\IfFileExists{cvpr.sty}{%
+  \usepackage[pagenumbers]{cvpr}%
+  \def\cvprPaperID{*****}\def\confName{CVPR}\def\confYear{2022}%
+}{%
+  \usepackage[letterpaper,top=1in,bottom=1in,left=0.75in,right=0.75in,columnsep=0.33in]{geometry}%
+  \usepackage{times}%
+}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\input{tables/numbers.tex}
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO: #1]}}}
+
+\title{End-to-End Deep Portfolio Optimization with\\Risk- and Turnover-Aware Objectives}
+\author{Yiyang Lu (21383493) \qquad Jin Ziqi (21418846) \qquad Jingran Li (21327865)\\
+ARIN5203 Final Report}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+End-to-end portfolio networks map market history directly to allocation weights and are trained on
+portfolio performance. We study how the training objective shapes such a network. A small
+Transformer allocates weekly across six ETFs (U.S., developed and emerging equities, intermediate and
+long Treasuries, gold) and is trained with a return objective, a variance penalty, an L1 turnover
+penalty measured against drifted holdings, or both. We compare it with an LSTM trained on the joint
+objective and with equal-weight, minimum-variance and mean-variance rules, all inside one cost-aware
+backtester with next-open execution. Training uses 2006--2017, model and checkpoint selection use
+2018--2020, and every choice, including the statistical test, was frozen before the 2021--2025 test
+period was evaluated once. On validation data the joint penalty looked best (net excess Sharpe
+\ValRT{} versus \ValRet{} without penalties). On the test period it fell to \TestRT{}, below the
+unpenalized model (\TestRet{}) and equal weighting (\TestEW{}). A paired studentized circular-block
+bootstrap gives a Sharpe difference of \PrimDelta{} (95\% CI [\PrimLo, \PrimHi]) against the
+unpenalized model, so we find no evidence that the joint penalty helps; no secondary contrast is
+significant after Holm correction. Across the fifteen trained networks, validation and test Sharpe
+ratios have a rank correlation of \Spearman{}. The turnover penalty alone cut weekly turnover from
+\TurnRet{} to \TurnTurn{} and kept the highest test Sharpe at every cost level, but it did so by
+holding mostly SPY, and its advantage is not statistically significant. The main lesson is that
+three years of validation data were not enough to select objectives or checkpoints reliably.
+\end{abstract}
+
+%-------------------------------------------------------------------------
+\section{Introduction}
+
+A portfolio model can either forecast returns and pass the forecasts to an optimizer, or output
+weights directly and be trained on the quantity the investor cares about. The second, end-to-end
+approach avoids passing forecast errors into an optimizer~\cite{zhang2020deep,kisiel2023portfolio}, but
+it moves the modeling decisions into the loss. A loss that only rewards return encourages
+concentrated, frequently traded portfolios; transaction costs and volatility then appear only at
+evaluation time. Adding a variance penalty or a turnover penalty to the loss is the obvious
+remedy, and our project asks whether it works.
+
+We hypothesized that a variance penalty would lower out-of-sample volatility, that a turnover
+penalty would lower trading and improve performance after costs, and that the two would combine.
+We test this with a controlled study rather than a new architecture: one small Transformer allocator,
+four objectives (neither penalty, each one, both), an LSTM with the joint objective as an
+architecture control, and three classical rules. All strategies share data, information cutoffs,
+weight constraints, execution timing and the cost model.
+
+The study is built to make a held-out comparison credible. Preprocessing uses training data
+only; every weekly target that crosses a split boundary is dropped; checkpoints, the mean-variance
+risk aversion and the statistical protocol were chosen on validation data and recorded with
+hashes in a freeze manifest before the test period was evaluated, and the test stage refuses to run
+if any frozen file changes. The test period was evaluated exactly once.
+
+The answer is negative. The configurations that looked best on validation data (joint penalty,
+LSTM) were among the worst on the test period, and none of the planned contrasts is significant.
+The turnover penalty did reduce trading sharply and was the most cost-robust strategy, which agrees
+in direction with our hypothesis, but the evidence is weak and the learned portfolio is close to
+holding SPY. We report these results as they are and analyze why validation-based selection failed.
+
+%-------------------------------------------------------------------------
+\section{Related Work}
+
+\textbf{End-to-end allocation.} Zhang \etal~\cite{zhang2020deep} train an LSTM to output portfolio
+weights through a softmax and optimize the Sharpe ratio directly on four index ETFs, reporting gains
+over classical allocation. Kisiel and Gorse~\cite{kisiel2023portfolio} replace the recurrent encoder
+with a Transformer~\cite{vaswani2017attention}. We use the same direct weight output but do not
+propose a new encoder: our variable is the objective, and we include a costed turnover term that
+depends on drifted holdings, which per-sample losses cannot express.
+
+\textbf{Libraries.} DeepDow~\cite{deepdow} provides data containers, allocation layers and losses for
+end-to-end portfolio networks. Its built-in losses treat samples independently and have no turnover
+term, so we reuse its data container and softmax allocation layer but write our own sequential loss
+and backtester.
+
+\textbf{Benchmarks.} Markowitz mean-variance optimization~\cite{markowitz1952portfolio} is the classical
+model-based rule. DeMiguel \etal~\cite{demiguel2009optimal} show that estimation error often lets the
+naive $1/N$ portfolio match or beat optimized portfolios out of sample; we include $1/N$,
+minimum variance and mean variance for this reason.
+
+\textbf{Inference and overfitting.} Comparing Sharpe ratios needs inference that allows for
+heavy tails and serial dependence. Ledoit and Wolf~\cite{ledoit2008robust} propose a studentized
+circular-block bootstrap~\cite{politis1992circular} with HAC standard
+errors~\cite{andrews1991heteroskedasticity,andrews1992improved}; we follow it and generalize it to
+averages over seeds. Bailey \etal~\cite{bailey2017probability} show that selecting among many backtest
+variants inflates in-sample performance, which is the failure we observe.
+
+%-------------------------------------------------------------------------
+\section{Data}
+
+\textbf{Assets and prices.} We use daily prices of six ETFs from Yahoo Finance via
+yfinance~\cite{yfinance}: SPY, EFA, EEM, IEF, TLT and GLD, covering U.S., developed and emerging
+equities, 7--10-year and 20+-year Treasuries, and gold. The snapshot covers 2005--2025 (5,283 common
+trading days). 2005 only warms up the features; the study uses 2006--2025 (5,031 days). There are no
+missing, duplicated or non-positive prices, and nothing is filled or winsorized. Adjusted opening
+prices are built as $\text{Open}\times\text{AdjClose}/\text{Close}$, so opens and closes use the same
+dividend and split factor. The snapshot, raw vendor file and SHA256 hashes are stored with the
+code, and all experiments read this frozen copy instead of downloading again.
+
+\textbf{Risk-free rate.} Excess returns use the FRED 3-month T-bill rate (DTB3)~\cite{fred_dtb3}. DTB3
+is a discount quote, so we convert it to a 91-day price $P=1-\text{DTB3}\cdot 91/360$ and accrue
+$P^{-d/91}-1$ over a holding interval of $d$ calendar days, using only the last quote strictly
+before the interval starts. This is a cash-return approximation, not a traded T-bill index.
+
+\textbf{Splits.} Training covers 2006--2017 (3,020 trading days), validation 2018--2020 (756) and
+testing 2021--2025 (1,255). Each sample is one calendar week. A week whose start and end fall in
+different splits is dropped completely; this removes 2017-12-26$\to$2018-01-02 and
+2020-12-28$\to$2021-01-04. The result is 625 training, 156 validation and 260 test weeks; the test
+evaluation runs from the 2021-01-04 open to the 2025-12-29 open (1,252 daily returns).
+
+\textbf{Features.} Each input holds the 60 trading days before the signal close, with three
+features per asset: daily close-to-close return, 20-day rolling volatility and 20-day momentum
+($60\times 18$). Each feature is standardized with the mean and standard deviation of the training
+period only; the saved scaler and feature order are reused unchanged for validation and test. Test
+inputs may use 2020 prices, which are available at the signal time.
+
+%-------------------------------------------------------------------------
+\section{Methods}
+
+\textbf{Execution and backtest.} Signals use information up to the close of the last session before
+a calendar week. Weights are executed at the open of the first session of the week and held, with
+drift, until the open of the next week's first session. Daily returns are open-to-open. Turnover at
+execution is $\lVert w_t-\tilde w_{t^-}\rVert_1$, where $\tilde w_{t^-}$ are the holdings drifted by
+returns since the last rebalance; the cost is $c\cdot$turnover with $c\in\{0,10,25\}$ bps per traded
+dollar, and net return is gross return minus cost. Every split starts from equal-weight holdings. This
+linear cost and self-financing approximation is the same for every strategy. All weights must be
+long-only and sum to one.
+
+\textbf{Objective.} For a block of consecutive weekly targets with weights $w_t$ and asset returns
+$r_t$, portfolio return $R_t=w_t^\top r_t$ and turnover
+$\tau_t=\lVert w_t-\tilde w_{t-1}\rVert_1$ with $\tilde w_{t-1}=w_{t-1}\odot(1+r_{t-1})/(1+R_{t-1})$,
+the loss is
+\begin{equation}
+\mathcal{L} = -\overline{R} + \lambda_{\text{risk}}\,\widehat{\operatorname{Var}}(R)
+              + \lambda_{\text{turn}}\,\overline{\tau}.
+\end{equation}
+Training draws contiguous 26-week blocks in random order; one extra week before each block supplies
+the previous weights for the first turnover term but is not scored. Because turnover depends on
+consecutive weights, this loss cannot be written as a sum of independent per-sample losses.
+
+\textbf{Objective ablation.} We train four Transformers with
+$(\lambda_{\text{risk}},\lambda_{\text{turn}})\in\{(0,0),(5,0),(0,0.005),(5,0.005)\}$, called Return
+only, Risk, Turnover and Risk+Turnover. The values $5$ and $0.005$ are the best joint setting from the
+validation grid of our milestone experiment ($\lambda_{\text{risk}}\in\{1,5\}$,
+$\lambda_{\text{turn}}\in\{0.001,0.005\}$). We fix them for all four arms so that the ablation is a
+clean factorial design; they were chosen on validation data, not preregistered.
+
+\textbf{Networks.} The Transformer projects the 18 features to 32 dimensions, adds sinusoidal
+positions and applies one encoder layer (4 heads, feed-forward width 64, no dropout); the last token
+goes through a linear head to six logits. The LSTM control has one layer with 32 hidden units and the
+same head. Both turn logits into weights with DeepDow's analytical softmax
+allocator~\cite{deepdow}, and training and inference batches are sliced from a DeepDow in-memory
+dataset. These two components are numerically identical to a plain softmax and tensor slicing (we
+test this bit for bit), so they reuse code but do not change results. The Transformer has \ParamsT{}
+parameters and the LSTM \ParamsL; the LSTM is an architecture control trained on the joint objective
+with the same coefficients and budget, not a separately tuned model.
+
+\textbf{Training and selection.} We use PyTorch~\cite{pytorch}, Adam~\cite{kingma2015adam} with
+learning rate $10^{-3}$, gradient clipping at 1 and 50 epochs, for seeds 42, 43 and 44 (identical
+initial weights per seed across objectives). After each epoch we backtest the validation period at
+10 bps and keep the epoch with the highest net excess Sharpe (ties keep the earlier epoch). All seeds
+are reported; none is selected.
+
+\textbf{Baselines.} From the 60 daily returns before the signal close, equal weight holds $1/6$;
+minimum variance solves $\min_w w^\top\Sigma w$; mean variance solves
+$\min_w \lambda w^\top\Sigma w-\mu^\top w$, both with SciPy's SLSQP~\cite{virtanen2020scipy} under the
+long-only, fully invested constraint. Solver failures raise errors instead of falling back to equal
+weight. We pick $\lambda\in\{1,5,10\}$ on validation Sharpe at 10 bps; $\lambda=1$ was selected.
+
+\textbf{Statistical inference.} The primary hypothesis is that, at 10 bps, Risk+Turnover differs from
+Return only in daily net excess Sharpe. Secondary contrasts compare Risk+Turnover with equal weight,
+minimum variance, mean variance and the LSTM, with Holm correction~\cite{holm1979simple}; Risk and
+Turnover against Return only are exploratory. For neural models the statistic is the mean over seeds
+of per-seed Sharpe ratios, so a contrast is a fixed linear combination
+$\Delta=\sum_k c_k\,\mathrm{SR}_k$ with $c_k=\pm 1/3$ for paired seeds and $-1$ for a deterministic
+baseline. We extend Ledoit and Wolf~\cite{ledoit2008robust} from two series to $K$: each Sharpe ratio is
+a function of the mean and uncentered second moment of its excess returns, the delta method gives the
+gradient, the original standard error uses a prewhitened quadratic-spectral HAC
+estimator~\cite{andrews1992improved} with automatic bandwidth~\cite{andrews1991heteroskedasticity}, and
+each bootstrap sample uses the block-based standard error of their Section~3.2.2. All series, seeds
+and the risk-free return are resampled with the same circular-block day
+indices~\cite{politis1992circular}. We report the symmetric studentized 95\% interval and
+$p=(\#\{d^*\ge d\}+1)/(M+1)$ with $M=4999$. Unlike the original paper, which calibrates the block size,
+we fixed $b=20$ trading days in advance and report $b=10$ and $40$ as sensitivity checks.
+
+\textbf{Freeze.} The training run, checkpoint hashes, scaler, $\lambda$, source hashes, data hashes
+and the full statistical protocol were written to a freeze manifest and committed before the test
+stage ran. The test stage loads only frozen checkpoints, logs each access before computing anything
+and refuses to run if any hash has changed. It was run once (one log entry, no code changes).
+
+%-------------------------------------------------------------------------
+\section{Experiments}
+
+\subsection{Training behavior}
+
+No network reached its best validation Sharpe in the final epoch; the selected epochs range from 7 to
+47. Training loss still decreased at epoch 50, but validation Sharpe stopped improving early: for
+Return only and Risk it declined after 10--20 epochs, and for Risk+Turnover and the LSTM it was noisy
+with sharp single-epoch peaks. Our pre-stated rule (increase the budget only if most best epochs are
+at the last epoch) therefore kept 50 epochs. Training curves are in the supplementary material. The
+sharp peaks matter: selecting the maximum of a noisy curve favors lucky epochs, so the validation
+numbers in Table~\ref{tab:main} are optimistic.
+
+\subsection{Main results}
+
+\begin{table*}[t]
+\centering\small
+\input{tables/main_results.tex}
+\caption{Validation Sharpe (2018--2020) and test results (2021--2025) at 10 bps. Neural models:
+mean $\pm$ sample standard deviation over three seeds (seed spread, not a market confidence
+interval). Sharpe is annualized net excess Sharpe over the DTB3 accrual; Max DD is maximum
+drawdown; Turnover is mean weekly L1 turnover. All values are recomputed from the daily rows.}
+\label{tab:main}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/test_wealth.pdf}
+\caption{Test period (2021--2025) at 10 bps. Lines are seed-mean net value and drawdown, shaded
+bands the range across seeds (descriptive only: the seed mean is not a tradable strategy). Dashed
+lines are deterministic baselines.}
+\label{fig:wealth}
+\end{figure*}
+
+Table~\ref{tab:main} and Figure~\ref{fig:wealth} give the test results. With 10 bps costs, the
+Turnover arm had the highest net excess Sharpe (\TestTurn), followed by equal weight (\TestEW) and
+Return only (\TestRet). Risk+Turnover (\TestRT) and the LSTM (\TestLSTM) were below zero, as were
+minimum and mean variance. The ordering on validation data was almost the reverse: Risk+Turnover
+(\ValRT) and the LSTM (\ValLSTM) were first and second, and equal weight (\ValEW) was below every
+penalized network.
+
+The variance penalty did what it was meant to do mechanically: Risk had lower volatility than Return
+only (\VolRisk\% versus \VolRet\%), but its return fell by more. The turnover penalty cut mean weekly
+turnover from \TurnRet{} to \TurnTurn. The joint penalty did not combine these effects: its return was
+lower than either single penalty, and its drawdown was the largest of the Transformer arms. Seed
+variation was large; the three Risk+Turnover seeds range from \RTMin{} to \RTMax.
+
+\subsection{Statistical tests}
+
+\begin{table*}[t]
+\centering\small
+\input{tables/inference.tex}
+\caption{Paired studentized circular-block bootstrap (Ledoit--Wolf, $b=20$, $M=4999$) on the test
+period. $\hat\Delta$ is the annualized difference in seed-mean net excess Sharpe; R+T is
+Risk+Turnover. Holm correction covers the four secondary contrasts. The last column repeats
+$\hat\Delta$ at 0 and 25 bps on the same weight paths. Exploratory and per-seed rows are uncorrected.}
+\label{tab:inference}
+\end{table*}
+
+Table~\ref{tab:inference} reports the planned tests. For the primary contrast, Risk+Turnover minus
+Return only, $\hat\Delta=\PrimDelta$ with 95\% interval [\PrimLo, \PrimHi] and $p=\PrimP$, so the data
+give no evidence of a difference, and the point estimate favors the unpenalized model. No secondary
+contrast is significant; against equal weight, $\hat\Delta=\EwDelta$ (Holm $p=\EwHolm$). The
+exploratory Turnover-minus-Return-only contrast is positive ($\hat\Delta=\TurnDelta$, $p=\TurnP$) but
+not significant. These conclusions are unchanged at 0 and 25 bps and with block sizes 10 and 40. The
+intervals are wide (about $\pm 0.6$ Sharpe): five years of daily data cannot resolve differences of
+this size, which we had already seen in a dry run of the same code on validation data.
+
+\subsection{Transaction costs}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/cost_sensitivity.pdf}
+\caption{Test net excess Sharpe (seed mean) against transaction cost, on fixed weight paths.}
+\label{fig:costs}
+\end{figure}
+
+Figure~\ref{fig:costs} shows how each strategy degrades with cost. Return only fell from \TestRetZero{}
+at 0 bps to \TestRetHigh{} at 25 bps, while Turnover moved only from \TestTurnZero{} to \TestTurnHigh{}
+and equal weight hardly changed. This is the one hypothesis that our results support in direction:
+penalizing turnover in training made the network robust to trading costs. It is the most
+practically relevant effect we found, but the corresponding contrast is not significant.
+
+\subsection{Failure analysis}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/val_vs_test.pdf}
+\caption{Validation versus test Sharpe at 10 bps, one point per network seed or baseline. Points
+below the gray $y=x$ line did worse on the test period.}
+\label{fig:valtest}
+\end{figure}
+
+\textbf{Validation did not predict test performance.} Across the fifteen networks (five objectives or
+architectures, three seeds), the Spearman rank correlation between validation and test Sharpe is
+\Spearman{} (Figure~\ref{fig:valtest}). Each checkpoint was the best of 50 noisy validation
+evaluations, and the objective coefficients had themselves been chosen on the same 2018--2020 window,
+so validation scores mix skill with selection luck~\cite{bailey2017probability}. With 156 validation
+weeks, this selection was not reliable.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/test_weights.pdf}
+\caption{Seed-mean weekly weights on the test period.}
+\label{fig:weights}
+\end{figure*}
+
+\begin{table}[t]
+\centering\small
+\input{tables/yearly.tex}
+\caption{Calendar-year net return (\%) at 10 bps, seed mean for neural models.}
+\label{tab:yearly}
+\end{table}
+
+\textbf{Regime change.} Figure~\ref{fig:weights} shows what the networks learned. Risk+Turnover held on
+average \RTTLT\% in TLT and \RTSPY\% in SPY; the LSTM held \LSTMTLT\% in TLT. A stock--long-bond mix
+diversified well in 2018--2020, when long Treasuries rallied as equities fell. In 2022 stocks and
+bonds fell together (SPY \SPYTwentyTwo\%, TLT \TLTTwentyTwo\% in adjusted closes), and TLT lost
+\TLTTotal\% over 2021--2025. Table~\ref{tab:yearly} shows the damage: Risk+Turnover lost \YearRTTwentyTwo\% in
+2022, against \YearEWTwentyTwo\% for equal weight, and never recovered relative to equity-heavy strategies.
+The variance penalty taught the networks a correlation structure that did not hold out of sample.
+
+\textbf{The turnover arm is close to buy-and-hold.} The Turnover network held on average \TurnSPY\% in
+SPY, which rose \SPYTotal\% over the test period. Its good test result therefore mainly reflects a
+near-static U.S. equity position that benefited from the 2023--2025 rally, not active allocation skill.
+A trading penalty in the loss makes changing positions expensive, and the network's lowest-loss
+response was to stop changing them. Minimum variance had a similar concentration problem
+(\MinVarIEF\% in IEF), and mean variance put \MVOGLD\% in GLD and traded heavily, consistent with
+estimation error in 60-day means~\cite{demiguel2009optimal}.
+
+\textbf{Seeds.} Three seeds with the same data and objective produced test Sharpe ratios spanning more
+than 0.7 for Risk+Turnover. Differences between objectives are of the same size as differences between
+seeds, which is why we compare seed averages and pair seeds in the tests.
+
+%-------------------------------------------------------------------------
+\section{Limitations}
+
+\textbf{Earlier test-period exposure.} Before this protocol was frozen, an earlier team pipeline
+with a different implementation computed test-period metrics, which our milestone report did not
+use. The final protocol's coefficients and settings come from validation results of a separate
+package, and the frozen test was run once, but we cannot rule out informal influence on design
+choices. \textbf{Selection.} The ablation coefficients were chosen on the validation window used for
+checkpoints. \textbf{Statistics.} We fixed the block size instead of using the paper's calibration
+step, and five years of data give wide intervals. \textbf{Market model.} Costs are linear in traded
+value with no market impact; adjusted opening prices share the vendor's adjustment factor but are not
+quoted prices; DTB3 accrual approximates cash; Yahoo data can be revised. \textbf{Scope.} Six ETFs,
+weekly rebalancing, one small Transformer, one LSTM and three seeds; the LSTM has fewer parameters than
+the Transformer. DeepDow reuse is limited to a data container and an allocation layer that do not
+change results.
+
+%-------------------------------------------------------------------------
+\section{Conclusion}
+
+We trained end-to-end Transformer allocators with return, variance and turnover objectives under a
+frozen, single-access evaluation protocol. The joint risk- and turnover-penalized objective, which
+was best on validation data, did not beat an unpenalized network or equal weighting out of sample,
+and no planned contrast was significant. Turnover penalties did make the learned strategy robust to
+costs, but mainly by freezing it into a near-static equity position. The validation period was too
+short and too different from the test period to choose objectives and checkpoints, and seed variation
+was as large as the effects we were looking for. Future work should select on longer or rolling
+validation windows, average over more seeds instead of picking checkpoints, add constraints that
+prevent single-asset collapse, and test whether the cost robustness of turnover penalties survives
+on broader asset universes.
+
+\textbf{Code and data.} All code, the frozen data snapshot, the freeze manifest, the test access log
+and the daily results are in the supplementary material, with commands that recompute every table
+from the daily rows without retraining or network access. Code built on: PyTorch~\cite{pytorch},
+DeepDow~\cite{deepdow}, SciPy~\cite{virtanen2020scipy} and yfinance~\cite{yfinance}.
+
+\textbf{Team contributions.} \todo{each member's actual contribution, written by the team}
+
+\textbf{Sharing.} \todo{state whether the team agrees to share this report with other students}
+
+{\small
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}
+\bibitem{andrews1991heteroskedasticity} D.~W.~K. Andrews. Heteroskedasticity and autocorrelation
+consistent covariance matrix estimation. \emph{Econometrica}, 59(3):817--858, 1991.
+\bibitem{andrews1992improved} D.~W.~K. Andrews and J.~C. Monahan. An improved heteroskedasticity and
+autocorrelation consistent covariance matrix estimator. \emph{Econometrica}, 60(4):953--966, 1992.
+\bibitem{bailey2017probability} D.~H. Bailey, J.~M. Borwein, M.~L{\'o}pez de Prado, and Q.~J. Zhu.
+The probability of backtest overfitting. \emph{J. Computational Finance}, 20(4):39--69, 2017.
+\bibitem{fred_dtb3} Board of Governors of the Federal Reserve System. 3-Month Treasury Bill Secondary
+Market Rate, Discount Basis (DTB3). FRED, Federal Reserve Bank of St. Louis.
+\bibitem{demiguel2009optimal} V.~DeMiguel, L.~Garlappi, and R.~Uppal. Optimal versus naive
+diversification: How inefficient is the 1/N portfolio strategy? \emph{Rev. Financial Studies},
+22(5):1915--1953, 2009.
+\bibitem{holm1979simple} S.~Holm. A simple sequentially rejective multiple test procedure.
+\emph{Scandinavian J. Statistics}, 6(2):65--70, 1979.
+\bibitem{kingma2015adam} D.~P. Kingma and J.~Ba. Adam: A method for stochastic optimization. In
+\emph{ICLR}, 2015.
+\bibitem{kisiel2023portfolio} D.~Kisiel and D.~Gorse. Portfolio Transformer for attention-based asset
+allocation. In \emph{ICAISC 2022}, LNCS 13588, Springer, 2023.
+\bibitem{deepdow} J.~Krepl. DeepDow: Portfolio optimization with deep learning.
+\url{https://github.com/jankrepl/deepdow}, version 0.2.3.
+\bibitem{ledoit2008robust} O.~Ledoit and M.~Wolf. Robust performance hypothesis testing with the
+Sharpe ratio. \emph{J. Empirical Finance}, 15(5):850--859, 2008.
+\bibitem{markowitz1952portfolio} H.~Markowitz. Portfolio selection. \emph{J. Finance}, 7(1):77--91,
+1952.
+\bibitem{pytorch} A.~Paszke \etal{} PyTorch: An imperative style, high-performance deep learning
+library. In \emph{NeurIPS}, 2019.
+\bibitem{politis1992circular} D.~N. Politis and J.~P. Romano. A circular block-resampling procedure
+for stationary data. In R.~LePage and L.~Billard, editors, \emph{Exploring the Limits of Bootstrap},
+pages 263--270. Wiley, 1992.
+\bibitem{yfinance} R.~Aroussi. yfinance. \url{https://github.com/ranaroussi/yfinance}, version 1.2.0.
+\bibitem{vaswani2017attention} A.~Vaswani \etal{} Attention is all you need. In \emph{NeurIPS}, 2017.
+\bibitem{virtanen2020scipy} P.~Virtanen \etal{} SciPy 1.0: Fundamental algorithms for scientific
+computing in Python. \emph{Nature Methods}, 17:261--272, 2020.
+\bibitem{zhang2020deep} Z.~Zhang, S.~Zohren, and S.~Roberts. Deep learning for portfolio
+optimization. \emph{J. Financial Data Science}, 2(4):8--20, 2020.
+\end{thebibliography}
+}
+
+\end{document}

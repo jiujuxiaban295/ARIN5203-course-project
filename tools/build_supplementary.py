@@ -1,0 +1,44 @@
+"""Build the supplementary-material ZIP for submission.
+
+    python tools/build_supplementary.py      # writes dist/ARIN5203_supplementary.zip
+
+Course rules: code under 10 MB, no model checkpoints. Raw Yahoo Finance prices are left out
+(redistribution terms); the ZIP keeps their SHA256 hashes and the download script, and all derived
+daily results. The repository itself keeps everything needed for offline verification.
+"""
+from pathlib import Path
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT/'dist/ARIN5203_supplementary.zip'
+INCLUDE = ['README.md', 'requirements.txt', 'requirements-deepdow.txt', 'requirements-lock.txt',
+           'final_experiment.py', 'final_proposal_experiment.py', 'baseline.py', 'transformer_baseline.py',
+           'transformer_ablation.py', 'sharpe_inference.py', 'download_final_data.py', 'test_*.py', 'tools/*.py',
+           'data/final_proposal/metadata.json', 'data/final_proposal/fred_dtb3.csv',
+           'outputs/final/v1_50ep/**/*', 'final_report/*.tex', 'final_report/*.py', 'final_report/*.sty',
+           'final_report/figures/*', 'final_report/tables/*', 'docs/FINAL_*.md']
+EXCLUDE_SUFFIXES = {'.pt'}
+CODE_SUFFIXES = {'.py', '.tex', '.sty', '.txt', '.md'}
+LIMIT = 10 * 1024 * 1024
+
+
+def main():
+    files = set()
+    for pattern in INCLUDE:
+        files |= {p for p in ROOT.glob(pattern) if p.is_file() and p.suffix not in EXCLUDE_SUFFIXES
+                  and '__pycache__' not in p.parts}
+    files = sorted(files)
+    code = sum(p.stat().st_size for p in files if p.suffix in CODE_SUFFIXES)
+    if code > LIMIT:
+        raise SystemExit(f'code is {code/1e6:.1f} MB, over the 10 MB limit')
+    OUT.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for p in files:
+            archive.write(p, Path('ARIN5203_supplementary')/p.relative_to(ROOT))
+    assert not any(p.suffix == '.pt' for p in files)
+    print(f'{OUT.relative_to(ROOT)}: {len(files)} files, code {code/1e6:.2f} MB, '
+          f'zip {OUT.stat().st_size/1e6:.2f} MB, checkpoints excluded, raw Yahoo prices excluded')
+
+
+if __name__ == '__main__':
+    main()
