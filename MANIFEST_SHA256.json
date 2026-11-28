@@ -1,6 +1,6 @@
 {
   "FINAL_PROPOSAL_ALIGNMENT.md": "65c44e9686e6c5cfe9f632d0d8f4cb1b24b76fa10ec0719541f0d3ac7d9039a5",
-  "README.md": "9a66f74a0d62703b478bdcae5855de1682a020d34e995f513d972adbcab466e2",
+  "MILESTONE_README.md": "9a66f74a0d62703b478bdcae5855de1682a020d34e995f513d972adbcab466e2",
   "baseline.py": "cfaea19a64cf591e9ee985ffc0933ec682eeeaff18ee2e13cde1beee18f93a82",
   "data/final_proposal/ARIN5203_Proposal.pdf": "312e79304eb201a3dc5ff5c84bfef139cb8e159d3a46a4c24743ea854e2d67db",
   "data/final_proposal/adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
@@ -12,7 +12,7 @@
   "docs/Milestone_Report.md": "287aa3165d8283500403cde1938ba079fe6258ab9595df206a8fa3e0df6e9fb7",
   "docs/Milestone_Report.pdf": "9b2c5abf3f23a18b3e114db03466e2bce4cd6512ea78848b6e8ac5c7deb5a169",
   "download_final_data.py": "89f1dac8394ed0c54ab3d9013d7dcfc7377e0c40f0db7706b17225ece2d7a2e5",
-  "final_proposal_experiment.py": "13a5f6c5058de2eb57597e9f44f2be4b9ad309b721ed0ac2ff1e27b05c91b62f",
+  "final_proposal_experiment.py": "3ea6c833f02bed81b3115c841165b3f03b0ca2ab38416d65c45e82e7a8734512",
   "outputs/final_proposal/allocation_diagnostics.csv": "bfe43848770f4522d509a7edded0ddf613e60711b7ff029c156aef76ed0a101b",
   "outputs/final_proposal/candidate_metrics.csv": "906079cbba433d973b9e12f84c5a0fe0ceb8836cbe67b335dd006e8f219079d5",
   "outputs/final_proposal/candidates/risk0.0_turn0.0/seed42/best.pt": "24a81478d188b19caa09cf9a1dfb52bb891f1c663dcd553b10ba4c509b6418a5",

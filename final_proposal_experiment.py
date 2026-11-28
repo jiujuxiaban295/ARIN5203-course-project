@@ -20,22 +20,45 @@ GRIDS={'Return only':[(0.,0.)], 'Risk':[(1.,0.),(5.,0.)],
        'Risk + Turnover':list(itertools.product([1.,5.],[.001,.005]))}
 
 
-def weekly_samples(close, opening):
+SPLITS={'train':('2006-01-01','2017-12-31'),'validation':('2018-01-01','2020-12-31'),
+        'test':('2021-01-01','2025-12-31')}
+
+
+def weeks(index):
+    """(start, end, split) for every Monday-Sunday week; split is None if it crosses a boundary."""
+    periods=index.to_period('W-SUN')
+    starts=np.flatnonzero(~periods.duplicated())
+    for s,e in zip(starts[:-1],starts[1:]):
+        split=None
+        for name,(a,b) in SPLITS.items():
+            if pd.Timestamp(a)<=index[s] and index[e]<=pd.Timestamp(b): split=name
+        yield s,e,split
+
+
+def fit_scaler(close):
+    fit=features(close).loc['2006':'2017'].dropna()
+    return fit.mean(),fit.std().clip(lower=1e-8)
+
+
+def weekly_samples(close, opening, splits=('train','validation'), scaler=None):
+    """Weekly inputs/targets for the requested splits.
+
+    scaler=None fits on 2006-2017 features; otherwise pass the saved (mean, std),
+    whose feature order must match exactly.
+    """
     f=features(close)
-    fit=f.loc['2006':'2017'].dropna()
-    mean,std=fit.mean(),fit.std().clip(lower=1e-8)
+    if scaler is None: mean,std=fit_scaler(close)
+    else:
+        mean,std=scaler
+        if not (mean.index.equals(f.columns) and std.index.equals(f.columns)):
+            raise ValueError('Saved scaler feature order does not match features')
     z=((f-mean)/std).to_numpy(dtype=np.float32)
     # First available session of each Monday-Sunday week; previous close is signal.
-    periods=close.index.to_period('W-SUN')
-    starts=np.flatnonzero(~periods.duplicated())
     x,y,rows=[],[],[]
-    for s,e in zip(starts[:-1],starts[1:]):
+    for s,e,split in weeks(close.index):
         if s<60 or not np.isfinite(z[s-60:s]).all(): continue
+        if split not in splits: continue
         ds,de=close.index[s],close.index[e]
-        split=None
-        for name,a,b in [('train','2006-01-01','2017-12-31'),('validation','2018-01-01','2020-12-31')]:
-            if pd.Timestamp(a)<=ds and de<=pd.Timestamp(b): split=name
-        if split is None: continue
         x.append(z[s-60:s]); y.append((opening.iloc[e]/opening.iloc[s]-1).to_numpy())
         rows.append(dict(start=s,end=e,signal_date=close.index[s-1],execution_date=ds,
                          holding_end=de,split=split))
@@ -97,6 +120,44 @@ def metric(frame):
                 mean_weekly_turnover=frame.loc[frame.rebalanced,'turnover'].mean())
 
 
+def state_hash(model):
+    return hashlib.sha256(b''.join(v.numpy().tobytes() for v in model.state_dict().values())).hexdigest()
+
+
+def train_candidate(make_model, seed, risk, turn, tx, ty, vx, vs, opening, rf, epochs, folder, extra,
+                    lr=.001, block=26, clip=1.):
+    """Train one model; keep the checkpoint with the best 10 bps validation net excess Sharpe.
+
+    Strict '>' keeps the earliest epoch on ties. Returns the reloaded best model.
+    """
+    torch.manual_seed(seed)
+    model=make_model()
+    digest=state_hash(model)
+    opt=torch.optim.Adam(model.parameters(),lr=lr)
+    rng=np.random.default_rng(seed)
+    folder.mkdir(parents=True,exist_ok=True)
+    best=-np.inf; history=[]
+    for epoch in range(1,epochs+1):
+        model.train(); totals=np.zeros(4); count=0
+        for s in rng.permutation(np.arange(1,len(tx),block)):
+            e=min(s+block,len(tx)); opt.zero_grad()
+            terms=objective(model(tx[s-1:e]),ty[s-1:e],risk,turn)
+            if not torch.isfinite(terms[0]): raise ValueError('Nonfinite loss')
+            terms[0].backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),clip); opt.step()
+            totals+=np.array([v.item() for v in terms])*(e-s); count+=e-s
+        weights=infer(model,vx)
+        score=metric(backtest_weekly(opening,vs,weights,rf))
+        history.append(dict(epoch=epoch,loss=totals[0]/count,train_gross=totals[1]/count,
+                            train_weekly_variance=totals[2]/count,train_turnover=totals[3]/count,**score))
+        if score['net_sharpe']>best:
+            best=score['net_sharpe']; selected_epoch=epoch
+            torch.save(dict(state_dict=model.state_dict(),seed=seed,epoch=epoch,risk=risk,turnover=turn,
+                            initial_hash=digest,**extra),folder/'best.pt')
+    pd.DataFrame(history).to_csv(folder/'training_history.csv',index=False)
+    model.load_state_dict(torch.load(folder/'best.pt',weights_only=True)['state_dict'])
+    return model,digest,selected_epoch,best
+
+
 def main():
     OUT.mkdir(exist_ok=True,parents=True)
     torch.set_num_threads(2); torch.use_deterministic_algorithms(True)
@@ -129,36 +190,13 @@ def main():
     for name,grid in GRIDS.items():
         for risk,turn in grid:
             for seed in SEEDS:
-                torch.manual_seed(seed)
-                model=PortfolioTransformer(dropout=0.,n_assets=6)
-                digest=hashlib.sha256(b''.join(v.numpy().tobytes() for v in model.state_dict().values())).hexdigest()
+                folder=OUT/'candidates'/f'risk{risk}_turn{turn}'/f'seed{seed}'
+                model,digest,selected_epoch,best=train_candidate(
+                    lambda: PortfolioTransformer(dropout=0.,n_assets=6),seed,risk,turn,tx,ty,vx,vs,
+                    opening,rf,10,folder,dict(config=config,feature_order=[list(c) for c in mean.index],
+                                              scaler_mean=mean.to_list(),scaler_std=std.to_list()))
                 if seed in init_hashes: assert digest==init_hashes[seed]
                 init_hashes[seed]=digest
-                opt=torch.optim.Adam(model.parameters(),lr=.001)
-                rng=np.random.default_rng(seed)
-                folder=OUT/'candidates'/f'risk{risk}_turn{turn}'/f'seed{seed}'
-                folder.mkdir(parents=True,exist_ok=True)
-                best=-np.inf; history=[]
-                for epoch in range(1,11):
-                    model.train(); totals=np.zeros(4); count=0
-                    for s in rng.permutation(np.arange(1,len(tx),26)):
-                        e=min(s+26,len(tx)); opt.zero_grad()
-                        terms=objective(model(tx[s-1:e]),ty[s-1:e],risk,turn)
-                        if not torch.isfinite(terms[0]): raise ValueError('Nonfinite loss')
-                        terms[0].backward(); torch.nn.utils.clip_grad_norm_(model.parameters(),1.); opt.step()
-                        totals+=np.array([v.item() for v in terms])*(e-s); count+=e-s
-                    weights=infer(model,vx)
-                    score=metric(backtest_weekly(opening,vs,weights,rf))
-                    history.append(dict(epoch=epoch,loss=totals[0]/count,train_gross=totals[1]/count,
-                                        train_weekly_variance=totals[2]/count,train_turnover=totals[3]/count,**score))
-                    if score['net_sharpe']>best:
-                        best=score['net_sharpe']; selected_epoch=epoch
-                        torch.save(dict(state_dict=model.state_dict(),config=config,seed=seed,epoch=epoch,
-                                        risk=risk,turnover=turn,initial_hash=digest,
-                                        feature_order=[list(c) for c in mean.index],
-                                        scaler_mean=mean.to_list(),scaler_std=std.to_list()),folder/'best.pt')
-                pd.DataFrame(history).to_csv(folder/'training_history.csv',index=False)
-                model.load_state_dict(torch.load(folder/'best.pt',weights_only=True)['state_dict'])
                 weights=infer(model,vx)
                 pd.DataFrame(weights,index=vs.execution_date,columns=ASSETS).to_csv(folder/'weekly_weights.csv')
                 candidate_rows.append(dict(method=name,risk=risk,turnover=turn,seed=seed,

@@ -1,0 +1,313 @@
+"""Final experiment entry point. Train and select on 2006-2020, freeze, then evaluate 2021-2025.
+
+    python final_experiment.py train  --run-id RUN [--smoke]
+    python final_experiment.py freeze --run-id RUN
+    python final_experiment.py test   --run-id RUN [--allow-code-change REASON]
+
+Isolation by construction: `train` only ever receives prices, opens and DTB3 quotes up to
+2020-12-31, so nothing after the validation period can reach training, checkpoint choice or
+the scaler. `test` refuses to run without a freeze manifest, never trains or selects, checks
+every frozen hash, and appends to an access log before computing anything. Each test call
+writes to its own attempt folder; earlier attempts are never overwritten.
+
+Reads the frozen snapshot in data/final_proposal; never downloads. The milestone entry
+final_proposal_experiment.py and its outputs/final_proposal results stay unchanged.
+"""
+import argparse
+import hashlib
+import json
+import subprocess
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import torch
+from baseline import ROOT, target_weights
+from transformer_baseline import PortfolioTransformer, infer
+from final_proposal_experiment import (ASSETS, DATA, SPLITS, backtest_weekly, metric, rf_returns,
+                                       state_hash, train_candidate, weekly_samples, weeks)
+
+OUT_ROOT = ROOT / 'outputs/final'
+VALIDATION_END = SPLITS['validation'][1]
+COSTS = [0, 10, 25]
+SOURCES = ['final_experiment.py', 'final_proposal_experiment.py', 'baseline.py',
+           'transformer_baseline.py', 'transformer_ablation.py']
+# Fixed-coefficient ablation; (5, 0.005) is the milestone validation choice, not preregistered.
+CANDIDATES = [dict(method='Return only', arch='transformer', risk=0., turnover=0.),
+              dict(method='Risk', arch='transformer', risk=5., turnover=0.),
+              dict(method='Turnover', arch='transformer', risk=0., turnover=.005),
+              dict(method='Risk + Turnover', arch='transformer', risk=5., turnover=.005)]
+BASELINES = ['Equal Weight', 'Minimum Variance']
+PROTOCOL = dict(seeds=[42, 43, 44], epochs=50, learning_rate=.001, optimizer='Adam',
+                block_weeks=26, gradient_clip=1., costs_bps=COSTS, splits=SPLITS,
+                candidates=CANDIDATES, baselines=BASELINES,
+                checkpoint='max validation net excess Sharpe at 10 bps per model and seed; '
+                           'ties keep the earlier epoch',
+                seed_aggregation='report every seed; no best-seed selection',
+                weekly_rule='first session of calendar week; previous close signal; same-session open execution',
+                boundary_rule='exclude any whole weekly target whose start/end lie in different splits',
+                initial_holdings='equal weight at the first execution of each evaluated split',
+                risk_free='FRED DTB3, strictly prior-date quote, 91-day discount-price accrual proxy',
+                models={'transformer': dict(layers=1, d_model=32, heads=4, feedforward=64,
+                                            dropout=0., inputs=18, outputs=6)})
+# The statistical protocol is fixed in phase 4; freezing is refused until it is set.
+STATISTICS = None
+
+
+def make_model(arch):
+    if arch == 'transformer':
+        return PortfolioTransformer(dropout=0., n_assets=6)
+    raise ValueError(f'Unknown architecture: {arch}')
+
+
+def slug(candidate):
+    return f"{candidate['arch']}_risk{candidate['risk']}_turn{candidate['turnover']}"
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def frame_digest(frame):
+    return hashlib.sha256(frame.to_csv().encode()).hexdigest()
+
+
+def data_digest(close, opening, rates, end):
+    """Digest of exactly what a stage up to `end` may see."""
+    return dict(close=frame_digest(close.loc[:end]), opening=frame_digest(opening.loc[:end]),
+                rates=frame_digest(rates.loc[:end]))
+
+
+def source_hashes():
+    return {name: sha256(ROOT / name) for name in SOURCES}
+
+
+def git_state():
+    try:
+        head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        dirty = bool(subprocess.run(['git', 'status', '--porcelain', '--', *SOURCES], cwd=ROOT,
+                                    capture_output=True, text=True, check=True).stdout.strip())
+        return dict(head=head, sources_dirty=dirty)
+    except (OSError, subprocess.CalledProcessError):
+        return dict(head=None, sources_dirty=None)
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def load_data():
+    close = pd.read_csv(DATA/'adjusted_close.csv', index_col=0, parse_dates=True)[ASSETS]
+    opening = pd.read_csv(DATA/'adjusted_open.csv', index_col=0, parse_dates=True).loc[close.index, ASSETS]
+    raw = pd.read_csv(DATA/'fred_dtb3.csv', index_col=0, parse_dates=True)
+    rates = pd.to_numeric(raw.iloc[:, 0], errors='coerce')
+    assert close.index.is_monotonic_increasing and not close.index.has_duplicates
+    assert (close > 0).all().all() and (opening > 0).all().all()
+    return close, opening, rates
+
+
+def file_hashes():
+    meta = json.loads((DATA/'metadata.json').read_text())
+    return {name: sha256(DATA/name) for name in meta['sha256']}
+
+
+def schedule_summary(index, schedule):
+    """Per-split week counts and dates, plus every boundary-crossing week that was dropped."""
+    out = {}
+    for name, part in schedule.groupby('split', sort=False):
+        out[name] = dict(weeks=len(part), first_execution=str(part.execution_date.iloc[0].date()),
+                         last_holding_end=str(part.holding_end.iloc[-1].date()))
+    first = pd.Timestamp(SPLITS['train'][0])
+    out['excluded_boundary_weeks'] = [
+        dict(start=str(index[s].date()), end=str(index[e].date()))
+        for s, e, split in weeks(index) if split is None and index[s] >= first]
+    return out
+
+
+def save_scaler(path, mean, std):
+    path.write_text(json.dumps(dict(feature_order=[list(c) for c in mean.index],
+                                    mean=mean.to_list(), std=std.to_list()), indent=1))
+
+
+def load_scaler(path):
+    saved = json.loads(path.read_text())
+    index = pd.MultiIndex.from_tuples([tuple(c) for c in saved['feature_order']])
+    return pd.Series(saved['mean'], index=index), pd.Series(saved['std'], index=index)
+
+
+def baseline_weights(close, schedule, method):
+    """Uses the 60 close-to-close returns ending at the signal close."""
+    r = close.pct_change(fill_method=None)
+    return np.stack([target_weights(r.iloc[int(w.start)-60:int(w.start)].to_numpy(), method)
+                     for _, w in schedule.iterrows()])
+
+
+def evaluate(split, opening, schedule, strategies, rf, folder):
+    """Backtest every (method, seed) weight path under every cost; write metrics and daily rows."""
+    metrics, daily, weekly = [], [], []
+    for (method, seed), weights in strategies.items():
+        frame = pd.DataFrame(weights, columns=ASSETS)
+        frame.insert(0, 'execution_date', schedule.execution_date.to_numpy())
+        frame.insert(0, 'seed', seed); frame.insert(0, 'method', method)
+        weekly.append(frame)
+        for cost in COSTS:
+            result = backtest_weekly(opening, schedule, weights, rf, cost)
+            metrics.append(dict(split=split, method=method, seed=seed, cost_bps=cost, **metric(result)))
+            day = result.reset_index()[['date', 'period_start', 'gross_return', 'net_return', 'cost',
+                                        'turnover', 'rf_return', 'rebalanced', 'net_value', 'drawdown']]
+            day.insert(0, 'cost_bps', cost); day.insert(0, 'seed', seed); day.insert(0, 'method', method)
+            daily.append(day)
+    pd.DataFrame(metrics).to_csv(folder/f'{split}_metrics.csv', index=False)
+    pd.concat(daily).to_csv(folder/f'{split}_daily_returns.csv', index=False)
+    pd.concat(weekly).to_csv(folder/f'{split}_weekly_weights.csv', index=False)
+    return pd.DataFrame(metrics)
+
+
+def train(run_dir, close, opening, rates, protocol=PROTOCOL):
+    """Train every candidate x seed on 2006-2017 and pick checkpoints on 2018-2020 only."""
+    run_dir = Path(run_dir)
+    if run_dir.exists():
+        raise FileExistsError(f'{run_dir} exists; use a new run id')
+    close, opening, rates = close.loc[:VALIDATION_END], opening.loc[:VALIDATION_END], rates.loc[:VALIDATION_END]
+    torch.set_num_threads(2); torch.use_deterministic_algorithms(True)
+    x, y, schedule, mean, std = weekly_samples(close, opening)
+    is_train = schedule.split.eq('train').to_numpy()
+    tx, ty, vx = x[is_train], y[is_train], x[~is_train]
+    vs = schedule.loc[~is_train].reset_index(drop=True)
+    rf = rf_returns(opening.index[opening.index >= pd.Timestamp(SPLITS['validation'][0])], rates)
+    run_dir.mkdir(parents=True)
+    save_scaler(run_dir/'scaler.json', mean, std)
+    schedule.to_csv(run_dir/'weekly_schedule_train_validation.csv', index=False)
+    record = dict(protocol, created_at=now(), git=git_state(), sources=source_hashes(),
+                  seen_data_end=VALIDATION_END, seen_data=data_digest(close, opening, rates, VALIDATION_END),
+                  schedule=schedule_summary(close.index, schedule), final_test_used=False)
+    (run_dir/'experiment_protocol.json').write_text(json.dumps(record, indent=2))
+    strategies, training, init_hashes, begin = {}, [], {}, time.time()
+    for candidate in protocol['candidates']:
+        for seed in protocol['seeds']:
+            folder = run_dir/'models'/slug(candidate)/f'seed{seed}'
+            extra = dict(arch=candidate['arch'], method=candidate['method'],
+                         feature_order=[list(c) for c in mean.index],
+                         scaler_mean=mean.to_list(), scaler_std=std.to_list())
+            model, digest, epoch, best = train_candidate(
+                lambda: make_model(candidate['arch']), seed, candidate['risk'], candidate['turnover'],
+                tx, ty, vx, vs, opening, rf, protocol['epochs'], folder, extra,
+                lr=protocol['learning_rate'], block=protocol['block_weeks'], clip=protocol['gradient_clip'])
+            key = (candidate['arch'], seed)
+            if init_hashes.setdefault(key, digest) != digest:
+                raise AssertionError(f'Unpaired initialization for {key}')
+            strategies[(candidate['method'], seed)] = infer(model, vx)
+            training.append(dict(method=candidate['method'], arch=candidate['arch'], seed=seed,
+                                 risk=candidate['risk'], turnover=candidate['turnover'],
+                                 selected_epoch=epoch, epochs=protocol['epochs'],
+                                 best_at_last_epoch=epoch == protocol['epochs'],
+                                 validation_sharpe_10bps=best, initial_hash=digest,
+                                 checkpoint=str((folder/'best.pt').relative_to(run_dir))))
+            print(f"{candidate['method']} seed={seed}: epoch {epoch}, Sharpe {best:.3f}", flush=True)
+    for method in protocol['baselines']:
+        strategies[(method, -1)] = baseline_weights(close, vs, method)
+    pd.DataFrame(training).to_csv(run_dir/'training_summary.csv', index=False)
+    evaluate('validation', opening, vs, strategies, rf, run_dir)
+    record['runtime_seconds'] = time.time() - begin
+    (run_dir/'experiment_protocol.json').write_text(json.dumps(record, indent=2))
+    return run_dir
+
+
+def freeze(run_dir, statistics=STATISTICS):
+    """Write the freeze manifest. After this, nothing about models or methods may change."""
+    run_dir = Path(run_dir)
+    protocol = json.loads((run_dir/'experiment_protocol.json').read_text())
+    if protocol.get('smoke'):
+        raise ValueError('Smoke runs cannot be frozen')
+    if statistics is None:
+        raise ValueError('Statistical protocol is not fixed yet; set STATISTICS before freezing')
+    if (run_dir/'freeze_manifest.json').exists():
+        raise FileExistsError('Run is already frozen')
+    training = pd.read_csv(run_dir/'training_summary.csv')
+    checkpoints = [dict(row, sha256=sha256(run_dir/row['checkpoint'])) for row in training.to_dict('records')]
+    manifest = dict(frozen_at=now(), git=git_state(), sources=source_hashes(), protocol=protocol,
+                    protocol_sha256=sha256(run_dir/'experiment_protocol.json'),
+                    scaler_sha256=sha256(run_dir/'scaler.json'),
+                    validation_metrics_sha256=sha256(run_dir/'validation_metrics.csv'),
+                    checkpoints=checkpoints, baselines=protocol['baselines'], statistics=statistics,
+                    final_test_used=False)
+    if (DATA/'metadata.json').exists():
+        manifest['data_files'] = file_hashes()
+    (run_dir/'freeze_manifest.json').write_text(json.dumps(manifest, indent=2))
+    return manifest
+
+
+def test(run_dir, close, opening, rates, allow_code_change=None):
+    """Evaluate frozen checkpoints and baselines on 2021-2025. No training, no selection."""
+    run_dir = Path(run_dir)
+    path = run_dir/'freeze_manifest.json'
+    if not path.exists():
+        raise FileNotFoundError('No freeze manifest; run freeze first')
+    manifest = json.loads(path.read_text())
+    if sha256(run_dir/'experiment_protocol.json') != manifest['protocol_sha256']:
+        raise ValueError('Protocol changed after freeze')
+    if sha256(run_dir/'scaler.json') != manifest['scaler_sha256']:
+        raise ValueError('Scaler changed after freeze')
+    for item in manifest['checkpoints']:
+        if sha256(run_dir/item['checkpoint']) != item['sha256']:
+            raise ValueError(f"Checkpoint changed after freeze: {item['checkpoint']}")
+    seen = manifest['protocol']['seen_data']
+    if data_digest(close, opening, rates, VALIDATION_END) != seen:
+        raise ValueError('Data up to the validation end differs from what training saw')
+    changed = sorted(k for k, v in source_hashes().items() if manifest['sources'].get(k) != v)
+    if changed and not allow_code_change:
+        raise ValueError(f'Source changed after freeze: {changed}; pass a disclosed reason to proceed')
+    log = run_dir/'test_access_log.jsonl'
+    attempt = (len(log.read_text().splitlines()) if log.exists() else 0) + 1
+    entry = dict(attempt=attempt, accessed_at=now(), git=git_state(), changed_sources=changed,
+                 reason=allow_code_change, manifest_sha256=sha256(path))
+    with log.open('a') as handle:
+        handle.write(json.dumps(entry) + '\n')
+
+    mean, std = load_scaler(run_dir/'scaler.json')
+    x, _, schedule, _, _ = weekly_samples(close, opening, splits=('test',), scaler=(mean, std))
+    rf = rf_returns(opening.index[opening.index >= pd.Timestamp(SPLITS['test'][0])], rates)
+    torch.set_num_threads(2)
+    strategies = {}
+    for item in manifest['checkpoints']:
+        saved = torch.load(run_dir/item['checkpoint'], weights_only=True)
+        np.testing.assert_array_equal(saved['scaler_mean'], mean.to_numpy())
+        np.testing.assert_array_equal(saved['scaler_std'], std.to_numpy())
+        model = make_model(saved['arch']); model.load_state_dict(saved['state_dict'])
+        strategies[(item['method'], int(item['seed']))] = infer(model, x)
+    for method in manifest['baselines']:
+        strategies[(method, -1)] = baseline_weights(close, schedule, method)
+    folder = run_dir/'test'/f'attempt{attempt}'
+    folder.mkdir(parents=True)
+    schedule.to_csv(folder/'weekly_schedule_test.csv', index=False)
+    (folder/'schedule_summary.json').write_text(json.dumps(schedule_summary(close.index, schedule), indent=2))
+    return evaluate('test', opening, schedule, strategies, rf, folder)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest='command', required=True)
+    for name in ['train', 'freeze', 'test']:
+        cmd = sub.add_parser(name)
+        cmd.add_argument('--run-id', required=True)
+        cmd.add_argument('--out-root', type=Path, default=OUT_ROOT)
+    sub.choices['train'].add_argument('--smoke', action='store_true',
+                                      help='2 epochs, seed 42 only; cannot be frozen')
+    sub.choices['test'].add_argument('--allow-code-change', metavar='REASON')
+    args = parser.parse_args()
+    run_dir = args.out_root/args.run_id
+    if args.command == 'train':
+        protocol = dict(PROTOCOL, smoke=args.smoke, data_files=file_hashes())
+        if args.smoke:
+            protocol.update(epochs=2, seeds=[42])
+        train(run_dir, *load_data(), protocol)
+    elif args.command == 'freeze':
+        freeze(run_dir)
+    else:
+        print(test(run_dir, *load_data(), args.allow_code_change).query('cost_bps == 10').to_string())
+
+
+if __name__ == '__main__':
+    main()
