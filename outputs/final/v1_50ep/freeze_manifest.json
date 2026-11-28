@@ -1,0 +1,479 @@
+{
+  "frozen_at": "2026-11-28T04:17:24.717135+00:00",
+  "git": {
+    "head": "4fa81e2d7393760bcd3556e2466c8392016690d6",
+    "sources_dirty": false
+  },
+  "sources": {
+    "final_experiment.py": "27b26726d260dd230fb601e524c067c0dd6108b85fd0c43df1c3b6c2bfed8ea1",
+    "final_proposal_experiment.py": "3ea6c833f02bed81b3115c841165b3f03b0ca2ab38416d65c45e82e7a8734512",
+    "baseline.py": "b68867d316de95cc337ea0f09c69ca965b37bf5c68dbd70cf6ccff3c51ad4a5c",
+    "transformer_baseline.py": "8a684a66e2a6b695aed7b0af4fd205caa5c1fc991733cee2abeb0d680eda6eb4",
+    "transformer_ablation.py": "4e5f987b4ebbbb793776091af7c5e0440336aa819f3fa812324446b9dccf2d44",
+    "sharpe_inference.py": "2a5fee245657b6f38417b41f727cfe5b7a13ef8c1db55c3630234f30480098fd"
+  },
+  "protocol": {
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "epochs": 50,
+    "learning_rate": 0.001,
+    "optimizer": "Adam",
+    "block_weeks": 26,
+    "gradient_clip": 1.0,
+    "costs_bps": [
+      0,
+      10,
+      25
+    ],
+    "splits": {
+      "train": [
+        "2006-01-01",
+        "2017-12-31"
+      ],
+      "validation": [
+        "2018-01-01",
+        "2020-12-31"
+      ],
+      "test": [
+        "2021-01-01",
+        "2025-12-31"
+      ]
+    },
+    "candidates": [
+      {
+        "method": "Return only",
+        "arch": "transformer",
+        "risk": 0.0,
+        "turnover": 0.0
+      },
+      {
+        "method": "Risk",
+        "arch": "transformer",
+        "risk": 5.0,
+        "turnover": 0.0
+      },
+      {
+        "method": "Turnover",
+        "arch": "transformer",
+        "risk": 0.0,
+        "turnover": 0.005
+      },
+      {
+        "method": "Risk + Turnover",
+        "arch": "transformer",
+        "risk": 5.0,
+        "turnover": 0.005
+      },
+      {
+        "method": "LSTM",
+        "arch": "lstm",
+        "risk": 5.0,
+        "turnover": 0.005
+      }
+    ],
+    "baselines": [
+      "Equal Weight",
+      "Minimum Variance",
+      "Mean Variance"
+    ],
+    "checkpoint": "max validation net excess Sharpe at 10 bps per model and seed; ties keep the earlier epoch",
+    "seed_aggregation": "report every seed; no best-seed selection",
+    "weekly_rule": "first session of calendar week; previous close signal; same-session open execution",
+    "boundary_rule": "exclude any whole weekly target whose start/end lie in different splits",
+    "initial_holdings": "equal weight at the first execution of each evaluated split",
+    "risk_free": "FRED DTB3, strictly prior-date quote, 91-day discount-price accrual proxy",
+    "mean_variance": {
+      "grid": [
+        1.0,
+        5.0,
+        10.0
+      ],
+      "estimation_window_days": 60,
+      "units": "daily simple returns; mu and Sigma both x252 (argmin unchanged by the scale)",
+      "objective": "min lambda * w'Sigma w - mu'w, w >= 0, sum w = 1, SLSQP; failure raises",
+      "selection": "max validation net excess Sharpe at 10 bps; ties keep the smaller lambda",
+      "selected_risk_aversion": 1.0
+    },
+    "deepdow": {
+      "version": "0.2.3",
+      "components": [
+        "deepdow.data.InRAMDataset: holds every weekly sample; all training blocks and inference batches are sliced from it",
+        "deepdow.layers.SoftmaxAllocator (analytical, temperature 1): output allocation layer of both networks"
+      ],
+      "not_used": "DeepDow losses (sample-independent, no turnover), random loaders (break contiguous weekly blocks), benchmarks; our backtester and objective are used"
+    },
+    "models": {
+      "transformer": {
+        "layers": 1,
+        "d_model": 32,
+        "heads": 4,
+        "feedforward": 64,
+        "dropout": 0.0,
+        "inputs": 18,
+        "outputs": 6
+      },
+      "lstm": {
+        "layers": 1,
+        "hidden": 32,
+        "inputs": 18,
+        "outputs": 6
+      }
+    },
+    "smoke": false,
+    "data_files": {
+      "adjusted_open.csv": "c759b521760efb99ad27f14b53341c0ad7fcaa5b2479461236b2f5e6ee6a5e38",
+      "adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
+      "yahoo_raw.csv": "7a31a68c04137c324c828e1a754d5caf0acf70c2cb843875477e89f20a33c794",
+      "fred_dtb3.csv": "954bc6ba14949c3dc6a872ddf1768a629d5630317e9387434dcb87ea68f6c3b6"
+    },
+    "created_at": "2026-11-28T03:50:11.342791+00:00",
+    "git": {
+      "head": "7c98af711dc8c0a95b250af7c8d911165ec19695",
+      "sources_dirty": true
+    },
+    "sources": {
+      "final_experiment.py": "f1ae229a2392872fa83d8e12069cfe3e8822ee770a577acb0a4f0d669e6cb29b",
+      "final_proposal_experiment.py": "3ea6c833f02bed81b3115c841165b3f03b0ca2ab38416d65c45e82e7a8734512",
+      "baseline.py": "b68867d316de95cc337ea0f09c69ca965b37bf5c68dbd70cf6ccff3c51ad4a5c",
+      "transformer_baseline.py": "8a684a66e2a6b695aed7b0af4fd205caa5c1fc991733cee2abeb0d680eda6eb4",
+      "transformer_ablation.py": "4e5f987b4ebbbb793776091af7c5e0440336aa819f3fa812324446b9dccf2d44"
+    },
+    "seen_data_end": "2020-12-31",
+    "seen_data": {
+      "close": "92604666a5e79c471564e7c63b85af38f652a5cf81881d7d979255ba02e8840f",
+      "opening": "3de2ef63d2683dd79ab51a5b11c7599488771f23c2a6f0ae4f5ca7e179fc07d3",
+      "rates": "30891aa8c5f87810ba48cb8c2526dc835a30c34824fd30c95c122bfb95b9e2fb"
+    },
+    "schedule": {
+      "train": {
+        "weeks": 625,
+        "first_execution": "2006-01-03",
+        "last_holding_end": "2017-12-26"
+      },
+      "validation": {
+        "weeks": 156,
+        "first_execution": "2018-01-02",
+        "last_holding_end": "2020-12-28"
+      },
+      "excluded_boundary_weeks": [
+        {
+          "start": "2017-12-26",
+          "end": "2018-01-02"
+        }
+      ]
+    },
+    "final_test_used": false,
+    "parameter_counts": {
+      "transformer": 9350,
+      "lstm": 6854
+    },
+    "runtime_seconds": 113.87537360191345
+  },
+  "protocol_sha256": "9e5abe8600d3af6a91d028fd0ca81c09bb80e3ec892470279ddd1b9db6ede364",
+  "scaler_sha256": "a398ff89bb87c16e7639e19f1b54e88dc3c2b2eba43e154cf6ad5d13945e1a4b",
+  "validation_metrics_sha256": "c93bae148fe19008e7f2bc140df4b8c59ad232927738128989ce85558123a91e",
+  "checkpoints": [
+    {
+      "method": "Return only",
+      "arch": "transformer",
+      "seed": 42,
+      "risk": 0.0,
+      "turnover": 0.0,
+      "selected_epoch": 47,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.0977124723162963,
+      "initial_hash": "cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482",
+      "checkpoint": "models/transformer_risk0.0_turn0.0/seed42/best.pt",
+      "sha256": "c566d55387d045ab69bab1c8538874d7dc57f45c9d1faeacca6de4b247d18827"
+    },
+    {
+      "method": "Return only",
+      "arch": "transformer",
+      "seed": 43,
+      "risk": 0.0,
+      "turnover": 0.0,
+      "selected_epoch": 9,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.6909120812009525,
+      "initial_hash": "0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4",
+      "checkpoint": "models/transformer_risk0.0_turn0.0/seed43/best.pt",
+      "sha256": "2158c6cdf4f679581dad6cd00d47c94abe183ab0f706154250d5c2e6c2a77ca3"
+    },
+    {
+      "method": "Return only",
+      "arch": "transformer",
+      "seed": 44,
+      "risk": 0.0,
+      "turnover": 0.0,
+      "selected_epoch": 38,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.7863979201176274,
+      "initial_hash": "5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904",
+      "checkpoint": "models/transformer_risk0.0_turn0.0/seed44/best.pt",
+      "sha256": "06d0acfb83bb4bd79741dc8c1fe908294da8cfa57b96664fb937cd3f556b1c57"
+    },
+    {
+      "method": "Risk",
+      "arch": "transformer",
+      "seed": 42,
+      "risk": 5.0,
+      "turnover": 0.0,
+      "selected_epoch": 10,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.8459018556145128,
+      "initial_hash": "cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482",
+      "checkpoint": "models/transformer_risk5.0_turn0.0/seed42/best.pt",
+      "sha256": "aae208b5ec47cf12b4e0f7db977ff1a673d936de11b63916eabcb0b1857af7f0"
+    },
+    {
+      "method": "Risk",
+      "arch": "transformer",
+      "seed": 43,
+      "risk": 5.0,
+      "turnover": 0.0,
+      "selected_epoch": 16,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.958804634517168,
+      "initial_hash": "0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4",
+      "checkpoint": "models/transformer_risk5.0_turn0.0/seed43/best.pt",
+      "sha256": "5a5718f947274a95eab772d43998a20228295f05317e49f3cdc5cf80af115f86"
+    },
+    {
+      "method": "Risk",
+      "arch": "transformer",
+      "seed": 44,
+      "risk": 5.0,
+      "turnover": 0.0,
+      "selected_epoch": 7,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.8228731891649314,
+      "initial_hash": "5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904",
+      "checkpoint": "models/transformer_risk5.0_turn0.0/seed44/best.pt",
+      "sha256": "c78d0583aebb5d4e1d96453c49195c13eedf0a8b14f4ce4a945ce6a32c2922de"
+    },
+    {
+      "method": "Turnover",
+      "arch": "transformer",
+      "seed": 42,
+      "risk": 0.0,
+      "turnover": 0.005,
+      "selected_epoch": 16,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.8153363517242971,
+      "initial_hash": "cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482",
+      "checkpoint": "models/transformer_risk0.0_turn0.005/seed42/best.pt",
+      "sha256": "318075a2781ddbcdcf767fb20fe85fe027f9d59abb1ad90f28d0305a7f9ce02c"
+    },
+    {
+      "method": "Turnover",
+      "arch": "transformer",
+      "seed": 43,
+      "risk": 0.0,
+      "turnover": 0.005,
+      "selected_epoch": 13,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.6581242093794434,
+      "initial_hash": "0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4",
+      "checkpoint": "models/transformer_risk0.0_turn0.005/seed43/best.pt",
+      "sha256": "a139eab02f6f68b5c386270a133b8a0cee2276f7e8dde05083a73a452bb4ed52"
+    },
+    {
+      "method": "Turnover",
+      "arch": "transformer",
+      "seed": 44,
+      "risk": 0.0,
+      "turnover": 0.005,
+      "selected_epoch": 25,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 0.7303614220922567,
+      "initial_hash": "5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904",
+      "checkpoint": "models/transformer_risk0.0_turn0.005/seed44/best.pt",
+      "sha256": "ce65f20c4c04e2437e133c10bf411085b2ed2f3719df470bc47219d2a9a8a582"
+    },
+    {
+      "method": "Risk + Turnover",
+      "arch": "transformer",
+      "seed": 42,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 27,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.0690777470583952,
+      "initial_hash": "cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482",
+      "checkpoint": "models/transformer_risk5.0_turn0.005/seed42/best.pt",
+      "sha256": "d61f6f6be916668af4e6c9f56f85562e8378e876ac371f7f6bfc667b851bb836"
+    },
+    {
+      "method": "Risk + Turnover",
+      "arch": "transformer",
+      "seed": 43,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 39,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.526737471642351,
+      "initial_hash": "0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4",
+      "checkpoint": "models/transformer_risk5.0_turn0.005/seed43/best.pt",
+      "sha256": "a212517d0bc0ab22bc173a34cf8c2a4760c2412a3001104bf6de01a1800040c8"
+    },
+    {
+      "method": "Risk + Turnover",
+      "arch": "transformer",
+      "seed": 44,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 45,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.2803866673722784,
+      "initial_hash": "5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904",
+      "checkpoint": "models/transformer_risk5.0_turn0.005/seed44/best.pt",
+      "sha256": "ee5648ab9393a52730383d6bd9f7bb0592bae9f152811f88672bbab1f492383c"
+    },
+    {
+      "method": "LSTM",
+      "arch": "lstm",
+      "seed": 42,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 41,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.0826565187901305,
+      "initial_hash": "69dca6b2b70e4f850432a8d8d10ed0dd1d5bd9d82953f1cf3ebcdeeac968eec2",
+      "checkpoint": "models/lstm_risk5.0_turn0.005/seed42/best.pt",
+      "sha256": "2efa721b3fc9020cf01397dcfe366e4a5c4b9c80b93d74167b6797b452e3c045"
+    },
+    {
+      "method": "LSTM",
+      "arch": "lstm",
+      "seed": 43,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 23,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.3256366300397635,
+      "initial_hash": "1c886951ebd91c2e303e7ff882520b84bc3149a9b64b0b92e3cc4927a20333bd",
+      "checkpoint": "models/lstm_risk5.0_turn0.005/seed43/best.pt",
+      "sha256": "db6bfebf537360b07933f0232fa644ca4665295fab42a9415b1b035eba4e5259"
+    },
+    {
+      "method": "LSTM",
+      "arch": "lstm",
+      "seed": 44,
+      "risk": 5.0,
+      "turnover": 0.005,
+      "selected_epoch": 26,
+      "epochs": 50,
+      "best_at_last_epoch": false,
+      "validation_sharpe_10bps": 1.1357422962991393,
+      "initial_hash": "0053448cc8ea0af00050fa5e57e5b3d65de49f238562c04b96ae715ec624969e",
+      "checkpoint": "models/lstm_risk5.0_turn0.005/seed44/best.pt",
+      "sha256": "e3c294462b72d489655ebbfb8b3a64fb9cbc945f6d731165c9f585e761db46b4"
+    }
+  ],
+  "baselines": [
+    "Equal Weight",
+    "Minimum Variance",
+    "Mean Variance"
+  ],
+  "baseline_params": {
+    "Mean Variance": 1.0
+  },
+  "statistics": {
+    "method": "paired studentized circular-block bootstrap (Ledoit and Wolf 2008, Sec. 3.2.2), generalized to linear contrasts of Sharpe ratios; implemented in sharpe_inference.py",
+    "data": "daily net returns minus DTB3 accrual on the common evaluation dates; one shared set of resampled day indices per (cost, block size) for every strategy, seed and the risk-free series",
+    "statistic": "mean over seeds of per-seed daily net excess Sharpe. Neural vs neural: paired by seed, weights +1/3 and -1/3. Neural vs deterministic baseline: +1/3 per seed, -1 for the baseline. Reported in daily units and annualized by sqrt(252)",
+    "original_se": "prewhitened Quadratic-Spectral HAC, VAR(1) prewhitening with singular values capped at 0.97, Andrews (1991) AR(1) automatic bandwidth, factor T/(T-d)",
+    "bootstrap_se": "block-based: l = floor(T/b), zeta_j = b^-1/2 * block sum of centered moments",
+    "interval": "symmetric studentized, Delta +/- q_0.95(|Delta*-Delta|/s*) * s(Delta)",
+    "p_value": "(#{d* >= d} + 1) / (M + 1)",
+    "primary": {
+      "name": "Risk + Turnover vs Return only",
+      "a": "Risk + Turnover",
+      "b": "Return only"
+    },
+    "secondary": [
+      {
+        "name": "Risk + Turnover vs Equal Weight",
+        "a": "Risk + Turnover",
+        "b": "Equal Weight"
+      },
+      {
+        "name": "Risk + Turnover vs Minimum Variance",
+        "a": "Risk + Turnover",
+        "b": "Minimum Variance"
+      },
+      {
+        "name": "Risk + Turnover vs Mean Variance",
+        "a": "Risk + Turnover",
+        "b": "Mean Variance"
+      },
+      {
+        "name": "Risk + Turnover vs LSTM",
+        "a": "Risk + Turnover",
+        "b": "LSTM"
+      }
+    ],
+    "secondary_correction": "Holm over the four secondary p-values, within each cost and block size",
+    "exploratory": [
+      {
+        "name": "Risk vs Return only",
+        "a": "Risk",
+        "b": "Return only"
+      },
+      {
+        "name": "Turnover vs Return only",
+        "a": "Turnover",
+        "b": "Return only"
+      }
+    ],
+    "exploratory_note": "uncorrected; descriptive ablation contrasts only",
+    "per_seed": "primary contrast for each seed separately (two-series Ledoit-Wolf test), supplementary",
+    "primary_cost_bps": 10,
+    "sensitivity_cost_bps": [
+      0,
+      25
+    ],
+    "block_size": 20,
+    "block_size_sensitivity": [
+      10,
+      40
+    ],
+    "repetitions": 4999,
+    "random_seed": 5203,
+    "alpha": 0.05,
+    "deviation": "fixed block size with sensitivity runs instead of the calibration Algorithm 3.1",
+    "report_metrics": [
+      "annualized net return",
+      "annualized volatility",
+      "net excess Sharpe (DTB3)",
+      "maximum drawdown",
+      "mean weekly turnover"
+    ],
+    "report_aggregation": "every seed reported; neural rows also as seed mean and sample SD (SD is not a market confidence interval); deterministic baselines as single values; 0, 10 and 25 bps on the same weight paths",
+    "interpretation": "an interval that covers zero is reported as insufficient evidence of a difference; cost scenarios are sensitivity analyses on the same weight paths, not replications"
+  },
+  "final_test_used": false,
+  "data_files": {
+    "adjusted_open.csv": "c759b521760efb99ad27f14b53341c0ad7fcaa5b2479461236b2f5e6ee6a5e38",
+    "adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
+    "yahoo_raw.csv": "7a31a68c04137c324c828e1a754d5caf0acf70c2cb843875477e89f20a33c794",
+    "fred_dtb3.csv": "954bc6ba14949c3dc6a872ddf1768a629d5630317e9387434dcb87ea68f6c3b6"
+  }
+}
