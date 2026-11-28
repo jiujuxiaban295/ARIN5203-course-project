@@ -34,17 +34,19 @@ long Treasuries, gold) and is trained with a return objective, a variance penalt
 penalty measured against drifted holdings, or both. We compare it with an LSTM trained on the joint
 objective and with equal-weight, minimum-variance and mean-variance rules, all inside one cost-aware
 backtester with next-open execution. Training uses 2006--2017, model and checkpoint selection use
-2018--2020, and every choice, including the statistical test, was frozen before the 2021--2025 test
-period was evaluated once. On validation data the joint penalty looked best (net excess Sharpe
+2018--2020, and every choice, including the statistical test, was frozen before the final pipeline
+evaluated 2021--2025 once; an earlier team implementation had already computed metrics for this period,
+so it is not a fully untouched holdout. On validation data the joint penalty looked best (net excess Sharpe
 \ValRT{} versus \ValRet{} without penalties). On the test period it fell to \TestRT{}, below the
 unpenalized model (\TestRet{}) and equal weighting (\TestEW{}). A paired studentized circular-block
 bootstrap gives a Sharpe difference of \PrimDelta{} (95\% CI [\PrimLo, \PrimHi]) against the
 unpenalized model, so we find no evidence that the joint penalty helps; no secondary contrast is
 significant after Holm correction. Across the fifteen trained networks, validation and test Sharpe
 ratios have a rank correlation of \Spearman{}. The turnover penalty alone cut weekly turnover from
-\TurnRet{} to \TurnTurn{} and kept the highest test Sharpe at every cost level, but it did so by
-holding mostly SPY, and its advantage is not statistically significant. The main lesson is that
-three years of validation data were not enough to select objectives or checkpoints reliably.
+\TurnRet{} to \TurnTurn{} and had the highest test Sharpe of our strategies at every cost level,
+but it held mostly SPY and, in a post-hoc check, trailed SPY buy-and-hold (\SpySharpe). The results
+are consistent with validation-selection overfitting and a change in market conditions, but this
+experiment does not isolate their relative contributions.
 \end{abstract}
 
 %-------------------------------------------------------------------------
@@ -69,13 +71,17 @@ The study is built to make a held-out comparison credible. Preprocessing uses tr
 only; every weekly target that crosses a split boundary is dropped; checkpoints, the mean-variance
 risk aversion and the statistical protocol were chosen on validation data and recorded with
 hashes in a freeze manifest before the test period was evaluated, and the test stage refuses to run
-if any frozen file changes. The test period was evaluated exactly once.
+if any frozen file changes. The final frozen pipeline was evaluated on 2021--2025 once. However, an
+earlier team implementation had already computed metrics for this period, so it is not a fully
+untouched holdout; informal influence on subsequent design choices cannot be ruled out
+(Section~\ref{sec:limits}).
 
 The answer is negative. The configurations that looked best on validation data (joint penalty,
 LSTM) were among the worst on the test period, and none of the planned contrasts is significant.
 The turnover penalty did reduce trading sharply and was the most cost-robust strategy, which agrees
-in direction with our hypothesis, but the evidence is weak and the learned portfolio is close to
-holding SPY. We report these results as they are and analyze why validation-based selection failed.
+in direction with our hypothesis, but the evidence is weak, the learned portfolio holds mostly SPY,
+and a post-hoc check shows it did worse than simply holding SPY. We report these results as they are
+and discuss possible reasons why validation-based selection failed.
 
 %-------------------------------------------------------------------------
 \section{Related Work}
@@ -102,7 +108,7 @@ heavy tails and serial dependence. Ledoit and Wolf~\cite{ledoit2008robust} propo
 circular-block bootstrap~\cite{politis1992circular} with HAC standard
 errors~\cite{andrews1991heteroskedasticity,andrews1992improved}; we follow it and generalize it to
 averages over seeds. Bailey \etal~\cite{bailey2017probability} show that selecting among many backtest
-variants inflates in-sample performance, which is the failure we observe.
+variants inflates in-sample performance, which is consistent with what we observe.
 
 %-------------------------------------------------------------------------
 \section{Data}
@@ -200,12 +206,18 @@ each bootstrap sample uses the block-based standard error of their Section~3.2.2
 and the risk-free return are resampled with the same circular-block day
 indices~\cite{politis1992circular}. We report the symmetric studentized 95\% interval and
 $p=(\#\{d^*\ge d\}+1)/(M+1)$ with $M=4999$. Unlike the original paper, which calibrates the block size,
-we fixed $b=20$ trading days in advance and report $b=10$ and $40$ as sensitivity checks.
+we fixed $b=20$ trading days in advance and report $b=10$ and $40$ as sensitivity checks. The
+bootstrap intervals are conditional on the three fitted models per method. They characterize
+time-series uncertainty for these fitted strategies and do not fully account for variability from
+retraining with new random seeds; the seed standard deviations in Table~\ref{tab:main} describe that
+variability but are not market confidence intervals either.
 
 \textbf{Freeze.} The training run, checkpoint hashes, scaler, $\lambda$, source hashes, data hashes
 and the full statistical protocol were written to a freeze manifest and committed before the test
 stage ran. The test stage loads only frozen checkpoints, logs each access before computing anything
-and refuses to run if any hash has changed. It was run once (one log entry, no code changes).
+and refuses to run if any hash has changed. The final pipeline ran it once (one log entry, no code
+changes). The log and hashes document this final run and file integrity; they cannot show that no
+test-period information reached earlier design decisions (Section~\ref{sec:limits}).
 
 %-------------------------------------------------------------------------
 \section{Experiments}
@@ -218,7 +230,7 @@ Return only and Risk it declined after 10--20 epochs, and for Risk+Turnover and 
 with sharp single-epoch peaks. Our pre-stated rule (increase the budget only if most best epochs are
 at the last epoch) therefore kept 50 epochs. Training curves are in the supplementary material. The
 sharp peaks matter: selecting the maximum of a noisy curve favors lucky epochs, so the validation
-numbers in Table~\ref{tab:main} are optimistic.
+numbers in Table~\ref{tab:main} are likely optimistic.
 
 \subsection{Main results}
 
@@ -268,7 +280,8 @@ $\hat\Delta$ at 0 and 25 bps on the same weight paths. Exploratory and per-seed 
 
 Table~\ref{tab:inference} reports the planned tests. For the primary contrast, Risk+Turnover minus
 Return only, $\hat\Delta=\PrimDelta$ with 95\% interval [\PrimLo, \PrimHi] and $p=\PrimP$, so the data
-give no evidence of a difference, and the point estimate favors the unpenalized model. No secondary
+give no evidence that the joint penalty improves on the unpenalized model. This is not evidence that
+the two are equivalent; the interval is wide, and the point estimate favors the unpenalized model. No secondary
 contrast is significant; against equal weight, $\hat\Delta=\EwDelta$ (Holm $p=\EwHolm$). The
 exploratory Turnover-minus-Return-only contrast is positive ($\hat\Delta=\TurnDelta$, $p=\TurnP$) but
 not significant. These conclusions are unchanged at 0 and 25 bps and with block sizes 10 and 40. The
@@ -286,11 +299,15 @@ this size, which we had already seen in a dry run of the same code on validation
 
 Figure~\ref{fig:costs} shows how each strategy degrades with cost. Return only fell from \TestRetZero{}
 at 0 bps to \TestRetHigh{} at 25 bps, while Turnover moved only from \TestTurnZero{} to \TestTurnHigh{}
-and equal weight hardly changed. This is the one hypothesis that our results support in direction:
-penalizing turnover in training made the network robust to trading costs. It is the most
-practically relevant effect we found, but the corresponding contrast is not significant.
+and equal weight hardly changed. This is the one hypothesis our results are consistent with in
+direction: the network trained with a turnover penalty was much less sensitive to costs. The
+corresponding contrast is not significant, and Section~\ref{sec:failure} shows that this arm held
+mostly SPY.
 
-\subsection{Failure analysis}
+\subsection{Failure analysis}\label{sec:failure}
+
+All analyses in this subsection were chosen after the test results were seen. They are descriptive
+and do not change the planned tests.
 
 \begin{figure}[t]
 \centering
@@ -304,8 +321,10 @@ below the gray $y=x$ line did worse on the test period.}
 architectures, three seeds), the Spearman rank correlation between validation and test Sharpe is
 \Spearman{} (Figure~\ref{fig:valtest}). Each checkpoint was the best of 50 noisy validation
 evaluations, and the objective coefficients had themselves been chosen on the same 2018--2020 window,
-so validation scores mix skill with selection luck~\cite{bailey2017probability}. With 156 validation
-weeks, this selection was not reliable.
+so validation scores likely mix skill with selection luck~\cite{bailey2017probability}. Market
+conditions also changed between the two periods (below). The results are consistent with
+validation-selection overfitting and a change in market conditions, but this experiment does not
+isolate their relative contributions; that would need repeated or rolling splits.
 
 \begin{figure*}[t]
 \centering
@@ -321,19 +340,36 @@ weeks, this selection was not reliable.
 \label{tab:yearly}
 \end{table}
 
-\textbf{Regime change.} Figure~\ref{fig:weights} shows what the networks learned. Risk+Turnover held on
-average \RTTLT\% in TLT and \RTSPY\% in SPY; the LSTM held \LSTMTLT\% in TLT. A stock--long-bond mix
-diversified well in 2018--2020, when long Treasuries rallied as equities fell. In 2022 stocks and
-bonds fell together (SPY \SPYTwentyTwo\%, TLT \TLTTwentyTwo\% in adjusted closes), and TLT lost
-\TLTTotal\% over 2021--2025. Table~\ref{tab:yearly} shows the damage: Risk+Turnover lost \YearRTTwentyTwo\% in
-2022, against \YearEWTwentyTwo\% for equal weight, and never recovered relative to equity-heavy strategies.
-The variance penalty taught the networks a correlation structure that did not hold out of sample.
+\textbf{Long-bond exposure.} Figure~\ref{fig:weights} shows the learned allocations. Risk+Turnover
+held on average \RTTLT\% in TLT and \RTSPY\% in SPY, and the LSTM \LSTMTLT\% in TLT. Over
+2018--2020 both SPY (+\SPYValidation\%) and TLT (+\TLTValidation\%) rose in adjusted closes, so this
+mix did well on validation data. In 2022 stocks and bonds fell together (SPY \SPYTwentyTwo\%, TLT
+\TLTTwentyTwo\%), and TLT lost \TLTTotal\% over 2021--2025. Risk+Turnover lost \YearRTTwentyTwo\% in
+2022, against \YearEWTwentyTwo\% for equal weight (Table~\ref{tab:yearly}), and stayed behind the
+equity-heavy strategies afterwards. The substantial TLT exposure provides a plausible explanation for
+the weak test performance, particularly in 2022; it does not by itself establish why the objectives
+produced that allocation. The variance penalty alone does not account for it: the Risk arm held only
+\RiskTLT\% in TLT, against \RetTLT\% for Return only.
 
-\textbf{The turnover arm is close to buy-and-hold.} The Turnover network held on average \TurnSPY\% in
-SPY, which rose \SPYTotal\% over the test period. Its good test result therefore mainly reflects a
-near-static U.S. equity position that benefited from the 2023--2025 rally, not active allocation skill.
-A trading penalty in the loss makes changing positions expensive, and the network's lowest-loss
-response was to stop changing them. Minimum variance had a similar concentration problem
+\textbf{The turnover arm versus holding SPY.} The Turnover network held on average \TurnSPY\% in
+SPY, which rose \SPYTotal\% from the end of 2020 to the end of 2025. To check whether the network
+added anything to that position, we ran SPY buy-and-hold through the same backtest: same dates, opens,
+DTB3 accrual and cost model, starting from the same equal-weight holdings, so its only trade is the
+first execution (Table~\ref{tab:spy}). This check was added after the test results were seen and is
+not part of the frozen protocol. SPY buy-and-hold earned \SpyRet\% a year with a net excess Sharpe of
+\SpySharpe{} at 10 bps, above all three Turnover seeds (\TurnSharpeMin--\TurnSharpeMax) and above
+every other strategy in this study; its maximum drawdown was also smaller than the Turnover arm's. On this test period the
+network therefore shows no incremental value over holding SPY directly. A plausible reading is that
+the turnover penalty made trading costly in training and the network settled on a nearly static
+equity position, but we did not test this mechanism.
+
+\begin{table*}[t]
+\centering\small
+\input{tables/spy_diagnostic.tex}
+\caption{Post-hoc descriptive check on the test period (not part of the frozen protocol). All rows use
+the identical backtest; Turnover is the seed mean $\pm$ SD.}
+\label{tab:spy}
+\end{table*} Minimum variance had a similar concentration problem
 (\MinVarIEF\% in IEF), and mean variance put \MVOGLD\% in GLD and traded heavily, consistent with
 estimation error in 60-day means~\cite{demiguel2009optimal}.
 
@@ -342,7 +378,7 @@ than 0.7 for Risk+Turnover. Differences between objectives are of the same size 
 seeds, which is why we compare seed averages and pair seeds in the tests.
 
 %-------------------------------------------------------------------------
-\section{Limitations}
+\section{Limitations}\label{sec:limits}
 
 \textbf{Earlier test-period exposure.} Before this protocol was frozen, an earlier team pipeline
 with a different implementation computed test-period metrics, which our milestone report did not
@@ -350,7 +386,10 @@ use. The final protocol's coefficients and settings come from validation results
 package, and the frozen test was run once, but we cannot rule out informal influence on design
 choices. \textbf{Selection.} The ablation coefficients were chosen on the validation window used for
 checkpoints. \textbf{Statistics.} We fixed the block size instead of using the paper's calibration
-step, and five years of data give wide intervals. \textbf{Market model.} Costs are linear in traded
+step, and five years of data give wide intervals. The intervals are conditional on the three fitted
+models per method and do not fully cover retraining variability. \textbf{Post-hoc analysis.} The
+failure analysis, including the SPY comparison, was chosen after seeing the test results; its
+explanations are hypotheses, not tested mechanisms. \textbf{Market model.} Costs are linear in traded
 value with no market impact; adjusted opening prices share the vendor's adjustment factor but are not
 quoted prices; DTB3 accrual approximates cash; Yahoo data can be revised. \textbf{Scope.} Six ETFs,
 weekly rebalancing, one small Transformer, one LSTM and three seeds; the LSTM has fewer parameters than
@@ -361,19 +400,25 @@ change results.
 \section{Conclusion}
 
 We trained end-to-end Transformer allocators with return, variance and turnover objectives under a
-frozen, single-access evaluation protocol. The joint risk- and turnover-penalized objective, which
-was best on validation data, did not beat an unpenalized network or equal weighting out of sample,
-and no planned contrast was significant. Turnover penalties did make the learned strategy robust to
-costs, but mainly by freezing it into a near-static equity position. The validation period was too
-short and too different from the test period to choose objectives and checkpoints, and seed variation
-was as large as the effects we were looking for. Future work should select on longer or rolling
+frozen protocol whose final pipeline evaluated the test period once, after an earlier team
+implementation had already computed test metrics. The joint risk- and turnover-penalized objective,
+which was best on validation data, showed no improvement over an unpenalized network or equal
+weighting out of sample, and no planned contrast was significant; this does not show that the
+objectives are equivalent. The turnover penalty made the learned strategy much less sensitive to
+costs, but the network held mostly SPY and trailed SPY buy-and-hold in a post-hoc check. The reversal
+between validation and test rankings is consistent with validation-selection overfitting and with a
+change in market conditions, which this design cannot separate, and seed variation was as large as
+the effects we were looking for. Future work should select on longer or rolling
 validation windows, average over more seeds instead of picking checkpoints, add constraints that
 prevent single-asset collapse, and test whether the cost robustness of turnover penalties survives
 on broader asset universes.
 
-\textbf{Code and data.} All code, the frozen data snapshot, the freeze manifest, the test access log
-and the daily results are in the supplementary material, with commands that recompute every table
-from the daily rows without retraining or network access. Code built on: PyTorch~\cite{pytorch},
+\textbf{Code and data.} The supplementary ZIP contains the code, the freeze manifest, the test access
+log, the training curves and all daily results. From these alone, every reported metric, the planned
+bootstrap results and the report tables can be recomputed without network access or PyTorch. It
+omits the model checkpoints, as the course requires, and the raw Yahoo Finance price files; checking
+checkpoint inference or retraining needs the full project repository, which holds the frozen data
+snapshot and the checkpoints. Code built on: PyTorch~\cite{pytorch},
 DeepDow~\cite{deepdow}, SciPy~\cite{virtanen2020scipy} and yfinance~\cite{yfinance}.
 
 \textbf{Team contributions.} \todo{each member's actual contribution, written by the team}

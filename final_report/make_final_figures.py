@@ -4,7 +4,9 @@
 
 Every metric is recomputed from the daily rows (test_daily_returns.csv / validation_daily_returns.csv);
 tools/verify_final.py checks the recomputation against the saved metric files. No training, no data
-download, no test-period access beyond reading the committed attempt-1 files.
+download, no test-period access beyond reading the committed attempt-1 files. Raw price files are not
+read: the two asset-return facts and the post-hoc SPY diagnostic come from outputs/final/v1_50ep/posthoc/
+(written by tools/posthoc_spy_benchmark.py), so this script also runs inside the supplementary ZIP.
 """
 from pathlib import Path
 import json
@@ -19,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 RUN = ROOT/'outputs/final/v1_50ep'
 ATTEMPT = RUN/'test/attempt1'
+POSTHOC = RUN/'posthoc'
 FIG, TAB = HERE/'figures', HERE/'tables'
 ASSETS = ['SPY', 'EFA', 'EEM', 'IEF', 'TLT', 'GLD']
 NEURAL = ['Return only', 'Risk', 'Turnover', 'Risk + Turnover', 'LSTM']
@@ -234,15 +237,44 @@ def allocation_numbers(val, test, weights):
     t = t.loc[v.index]
     rho = v.rank().corr(t.rank())
     mean_w = weights.groupby('method')[ASSETS].mean()
-    close = pd.read_csv(ROOT/'data/final_proposal/adjusted_close.csv', index_col=0, parse_dates=True)
-    start = close.loc[:'2020'].iloc[-1]
-    end22, end21, end25 = close.loc[:'2022'].iloc[-1], close.loc[:'2021'].iloc[-1], close.loc[:'2025'].iloc[-1]
+    assets = pd.read_csv(POSTHOC/'asset_period_returns.csv', index_col='asset')
     return dict(Spearman=f'{rho:.2f}', TurnSPY=f"{100*mean_w.loc['Turnover', 'SPY']:.0f}",
                 RTTLT=f"{100*mean_w.loc['Risk + Turnover', 'TLT']:.0f}", LSTMTLT=f"{100*mean_w.loc['LSTM', 'TLT']:.0f}",
-                RTSPY=f"{100*mean_w.loc['Risk + Turnover', 'SPY']:.0f}", MinVarIEF=f"{100*mean_w.loc['Minimum Variance', 'IEF']:.0f}",
+                RTSPY=f"{100*mean_w.loc['Risk + Turnover', 'SPY']:.0f}", RiskTLT=f"{100*mean_w.loc['Risk', 'TLT']:.0f}",
+                RetTLT=f"{100*mean_w.loc['Return only', 'TLT']:.0f}",
+                TLTValidation=f"{100*assets.loc['TLT', 'end2017_to_end2020']:.0f}",
+                SPYValidation=f"{100*assets.loc['SPY', 'end2017_to_end2020']:.0f}", MinVarIEF=f"{100*mean_w.loc['Minimum Variance', 'IEF']:.0f}",
                 MVOGLD=f"{100*mean_w.loc['Mean Variance', 'GLD']:.0f}",
-                TLTTwentyTwo=f"{100*(end22['TLT']/end21['TLT'] - 1):.0f}", SPYTwentyTwo=f"{100*(end22['SPY']/end21['SPY'] - 1):.0f}",
-                TLTTotal=f"{100*(end25['TLT']/start['TLT'] - 1):.0f}", SPYTotal=f"{100*(end25['SPY']/start['SPY'] - 1):.0f}")
+                TLTTwentyTwo=f"{100*assets.loc['TLT', 'calendar_2022']:.0f}",
+                SPYTwentyTwo=f"{100*assets.loc['SPY', 'calendar_2022']:.0f}",
+                TLTTotal=f"{100*assets.loc['TLT', 'end2020_to_end2025']:.0f}",
+                SPYTotal=f"{100*assets.loc['SPY', 'end2020_to_end2025']:.0f}")
+
+
+def tab_spy(test):
+    """Post-hoc descriptive diagnostic: Turnover arm vs SPY buy-and-hold on the identical backtest."""
+    spy = table(pd.read_csv(POSTHOC/'spy_buy_and_hold_daily_returns.csv', parse_dates=['date', 'period_start']))
+    spy.to_csv(TAB/'recomputed_spy_metrics.csv', index=False)
+    rows = [('Turnover', test[test.method == 'Turnover']), ('SPY buy-and-hold', spy),
+            ('Equal weight', test[test.method == 'Equal Weight'])]
+    lines = [r'\begin{tabular}{lcccccc}', r'\toprule',
+             r' & \multicolumn{4}{c}{10 bps} & \multicolumn{2}{c}{Sharpe} \\ \cmidrule(lr){2-5}\cmidrule(lr){6-7}',
+             r'Strategy & Ann. ret. & Vol. & Sharpe & Max DD & 0 bps & 25 bps \\', r'\midrule']
+    for name, df in rows:
+        at = lambda c: df[df.cost_bps == c]
+        lines.append(' & '.join([name, pm(at(10).annualized_net_return, 100, 1, True),
+                                 pm(at(10).annualized_volatility, 100, 1, True), pm(at(10).net_sharpe, digits=2),
+                                 pm(at(10).max_drawdown, 100, 1, True), pm(at(0).net_sharpe, digits=2),
+                                 pm(at(25).net_sharpe, digits=2)]) + r' \\')
+    lines += [r'\bottomrule', r'\end{tabular}']
+    (TAB/'spy_diagnostic.tex').write_text('\n'.join(lines) + '\n')
+    turn = test[(test.method == 'Turnover') & (test.cost_bps == 10)]
+    s10 = spy[spy.cost_bps == 10].iloc[0]
+    return dict(SpySharpe=f'{s10.net_sharpe:.2f}', SpyRet=f'{100*s10.annualized_net_return:.1f}',
+                SpyVol=f'{100*s10.annualized_volatility:.1f}', SpyDD=f'{100*s10.max_drawdown:.1f}',
+                TurnSharpeMin=f'{turn.net_sharpe.min():.2f}', TurnSharpeMax=f'{turn.net_sharpe.max():.2f}',
+                TurnAnnRet=f'{100*turn.annualized_net_return.mean():.1f}',
+                TurnSeedsBelowSpy=str(int((turn.net_sharpe < s10.net_sharpe).sum())))
 
 
 def numbers(val, test, boot, yearly, protocol, extra):
@@ -291,7 +323,8 @@ def main():
     fig_wealth(daily); fig_val_vs_test(val, test); fig_costs(test); fig_weights(weights)
     tab_main(val, test); tab_inference(boot)
     yearly = tab_yearly(daily)
-    macros = numbers(val, test, boot, yearly, protocol, allocation_numbers(val, test, weights))
+    extra = dict(allocation_numbers(val, test, weights), **tab_spy(test))
+    macros = numbers(val, test, boot, yearly, protocol, extra)
     print(json.dumps(macros, indent=1))
 
 

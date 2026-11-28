@@ -34,7 +34,7 @@ MANIFEST = ROOT/'FINAL_MANIFEST_SHA256.json'
 COVERED = ['*.py', 'requirements*.txt', 'README.md', 'tools/*.py', 'docs/FINAL_*.md',
            'data/final_proposal/*', 'sources/*', 'outputs/final/v1_50ep/**/*',
            'final_report/*.tex', 'final_report/*.py', 'final_report/*.sty', 'final_report/final_report.pdf',
-           'final_report/figures/*', 'final_report/tables/*']
+           'final_report/*.md', 'final_report/figures/*', 'final_report/tables/*']
 
 
 def sha(path):
@@ -118,9 +118,9 @@ def main():
         import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()):
             mf.main()
-        same = [name for name in ['main_results.tex', 'inference.tex', 'yearly.tex', 'numbers.tex']
-                if (mf.TAB/name).read_text() == (ROOT/'final_report/tables'/name).read_text()]
-    check('report tables and numbers regenerate identically', len(same) == 4, ', '.join(same))
+        names = ['main_results.tex', 'inference.tex', 'yearly.tex', 'spy_diagnostic.tex', 'numbers.tex']
+        same = [name for name in names if (mf.TAB/name).read_text() == (ROOT/'final_report/tables'/name).read_text()]
+    check('report tables and numbers regenerate identically', len(same) == len(names), ', '.join(same))
 
     if MANIFEST.exists():
         listed = json.loads(MANIFEST.read_text())
@@ -128,6 +128,8 @@ def main():
         check(f'{MANIFEST.name} hashes', not bad, f'{len(listed)} files' + (f'; mismatched {bad[:5]}' if bad else ''))
     else:
         check(f'{MANIFEST.name} present', False, 'run with --write-manifest')
+    import verify_supplementary  # level-1 checks too: post-hoc SPY metrics, PyTorch-free bootstrap path
+    verify_supplementary.main()
     print('ALL CHECKS PASSED')
 
 
