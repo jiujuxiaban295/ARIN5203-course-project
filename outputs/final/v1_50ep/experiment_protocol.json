@@ -1,0 +1,160 @@
+{
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "epochs": 50,
+  "learning_rate": 0.001,
+  "optimizer": "Adam",
+  "block_weeks": 26,
+  "gradient_clip": 1.0,
+  "costs_bps": [
+    0,
+    10,
+    25
+  ],
+  "splits": {
+    "train": [
+      "2006-01-01",
+      "2017-12-31"
+    ],
+    "validation": [
+      "2018-01-01",
+      "2020-12-31"
+    ],
+    "test": [
+      "2021-01-01",
+      "2025-12-31"
+    ]
+  },
+  "candidates": [
+    {
+      "method": "Return only",
+      "arch": "transformer",
+      "risk": 0.0,
+      "turnover": 0.0
+    },
+    {
+      "method": "Risk",
+      "arch": "transformer",
+      "risk": 5.0,
+      "turnover": 0.0
+    },
+    {
+      "method": "Turnover",
+      "arch": "transformer",
+      "risk": 0.0,
+      "turnover": 0.005
+    },
+    {
+      "method": "Risk + Turnover",
+      "arch": "transformer",
+      "risk": 5.0,
+      "turnover": 0.005
+    },
+    {
+      "method": "LSTM",
+      "arch": "lstm",
+      "risk": 5.0,
+      "turnover": 0.005
+    }
+  ],
+  "baselines": [
+    "Equal Weight",
+    "Minimum Variance",
+    "Mean Variance"
+  ],
+  "checkpoint": "max validation net excess Sharpe at 10 bps per model and seed; ties keep the earlier epoch",
+  "seed_aggregation": "report every seed; no best-seed selection",
+  "weekly_rule": "first session of calendar week; previous close signal; same-session open execution",
+  "boundary_rule": "exclude any whole weekly target whose start/end lie in different splits",
+  "initial_holdings": "equal weight at the first execution of each evaluated split",
+  "risk_free": "FRED DTB3, strictly prior-date quote, 91-day discount-price accrual proxy",
+  "mean_variance": {
+    "grid": [
+      1.0,
+      5.0,
+      10.0
+    ],
+    "estimation_window_days": 60,
+    "units": "daily simple returns; mu and Sigma both x252 (argmin unchanged by the scale)",
+    "objective": "min lambda * w'Sigma w - mu'w, w >= 0, sum w = 1, SLSQP; failure raises",
+    "selection": "max validation net excess Sharpe at 10 bps; ties keep the smaller lambda",
+    "selected_risk_aversion": 1.0
+  },
+  "deepdow": {
+    "version": "0.2.3",
+    "components": [
+      "deepdow.data.InRAMDataset: holds every weekly sample; all training blocks and inference batches are sliced from it",
+      "deepdow.layers.SoftmaxAllocator (analytical, temperature 1): output allocation layer of both networks"
+    ],
+    "not_used": "DeepDow losses (sample-independent, no turnover), random loaders (break contiguous weekly blocks), benchmarks; our backtester and objective are used"
+  },
+  "models": {
+    "transformer": {
+      "layers": 1,
+      "d_model": 32,
+      "heads": 4,
+      "feedforward": 64,
+      "dropout": 0.0,
+      "inputs": 18,
+      "outputs": 6
+    },
+    "lstm": {
+      "layers": 1,
+      "hidden": 32,
+      "inputs": 18,
+      "outputs": 6
+    }
+  },
+  "smoke": false,
+  "data_files": {
+    "adjusted_open.csv": "c759b521760efb99ad27f14b53341c0ad7fcaa5b2479461236b2f5e6ee6a5e38",
+    "adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
+    "yahoo_raw.csv": "7a31a68c04137c324c828e1a754d5caf0acf70c2cb843875477e89f20a33c794",
+    "fred_dtb3.csv": "954bc6ba14949c3dc6a872ddf1768a629d5630317e9387434dcb87ea68f6c3b6"
+  },
+  "created_at": "2026-11-28T03:50:11.342791+00:00",
+  "git": {
+    "head": "7c98af711dc8c0a95b250af7c8d911165ec19695",
+    "sources_dirty": true
+  },
+  "sources": {
+    "final_experiment.py": "f1ae229a2392872fa83d8e12069cfe3e8822ee770a577acb0a4f0d669e6cb29b",
+    "final_proposal_experiment.py": "3ea6c833f02bed81b3115c841165b3f03b0ca2ab38416d65c45e82e7a8734512",
+    "baseline.py": "b68867d316de95cc337ea0f09c69ca965b37bf5c68dbd70cf6ccff3c51ad4a5c",
+    "transformer_baseline.py": "8a684a66e2a6b695aed7b0af4fd205caa5c1fc991733cee2abeb0d680eda6eb4",
+    "transformer_ablation.py": "4e5f987b4ebbbb793776091af7c5e0440336aa819f3fa812324446b9dccf2d44"
+  },
+  "seen_data_end": "2020-12-31",
+  "seen_data": {
+    "close": "92604666a5e79c471564e7c63b85af38f652a5cf81881d7d979255ba02e8840f",
+    "opening": "3de2ef63d2683dd79ab51a5b11c7599488771f23c2a6f0ae4f5ca7e179fc07d3",
+    "rates": "30891aa8c5f87810ba48cb8c2526dc835a30c34824fd30c95c122bfb95b9e2fb"
+  },
+  "schedule": {
+    "train": {
+      "weeks": 625,
+      "first_execution": "2006-01-03",
+      "last_holding_end": "2017-12-26"
+    },
+    "validation": {
+      "weeks": 156,
+      "first_execution": "2018-01-02",
+      "last_holding_end": "2020-12-28"
+    },
+    "excluded_boundary_weeks": [
+      {
+        "start": "2017-12-26",
+        "end": "2018-01-02"
+      }
+    ]
+  },
+  "final_test_used": false,
+  "parameter_counts": {
+    "transformer": 9350,
+    "lstm": 6854
+  },
+  "runtime_seconds": 113.87537360191345
+}

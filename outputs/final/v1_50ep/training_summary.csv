@@ -1,0 +1,16 @@
+method,arch,seed,risk,turnover,selected_epoch,epochs,best_at_last_epoch,validation_sharpe_10bps,initial_hash,checkpoint
+Return only,transformer,42,0.0,0.0,47,50,False,1.0977124723162965,cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482,models/transformer_risk0.0_turn0.0/seed42/best.pt
+Return only,transformer,43,0.0,0.0,9,50,False,0.6909120812009525,0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4,models/transformer_risk0.0_turn0.0/seed43/best.pt
+Return only,transformer,44,0.0,0.0,38,50,False,0.7863979201176274,5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904,models/transformer_risk0.0_turn0.0/seed44/best.pt
+Risk,transformer,42,5.0,0.0,10,50,False,0.8459018556145128,cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482,models/transformer_risk5.0_turn0.0/seed42/best.pt
+Risk,transformer,43,5.0,0.0,16,50,False,0.9588046345171679,0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4,models/transformer_risk5.0_turn0.0/seed43/best.pt
+Risk,transformer,44,5.0,0.0,7,50,False,0.8228731891649314,5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904,models/transformer_risk5.0_turn0.0/seed44/best.pt
+Turnover,transformer,42,0.0,0.005,16,50,False,0.8153363517242971,cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482,models/transformer_risk0.0_turn0.005/seed42/best.pt
+Turnover,transformer,43,0.0,0.005,13,50,False,0.6581242093794434,0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4,models/transformer_risk0.0_turn0.005/seed43/best.pt
+Turnover,transformer,44,0.0,0.005,25,50,False,0.7303614220922567,5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904,models/transformer_risk0.0_turn0.005/seed44/best.pt
+Risk + Turnover,transformer,42,5.0,0.005,27,50,False,1.0690777470583952,cf94fd7a498ce98ca31e1f2209b264f7a69a55cc432bfc1cd05892cbfc550482,models/transformer_risk5.0_turn0.005/seed42/best.pt
+Risk + Turnover,transformer,43,5.0,0.005,39,50,False,1.526737471642351,0c2656d3154cbdce1e2b63bbefc3b1f8a74f0151395bfa00940f99f1a78945c4,models/transformer_risk5.0_turn0.005/seed43/best.pt
+Risk + Turnover,transformer,44,5.0,0.005,45,50,False,1.2803866673722784,5086c57c9f1f750bd5cf7cdeca89b016f68665a9d94236302f060b8e0c650904,models/transformer_risk5.0_turn0.005/seed44/best.pt
+LSTM,lstm,42,5.0,0.005,41,50,False,1.0826565187901303,69dca6b2b70e4f850432a8d8d10ed0dd1d5bd9d82953f1cf3ebcdeeac968eec2,models/lstm_risk5.0_turn0.005/seed42/best.pt
+LSTM,lstm,43,5.0,0.005,23,50,False,1.3256366300397637,1c886951ebd91c2e303e7ff882520b84bc3149a9b64b0b92e3cc4927a20333bd,models/lstm_risk5.0_turn0.005/seed43/best.pt
+LSTM,lstm,44,5.0,0.005,26,50,False,1.1357422962991393,0053448cc8ea0af00050fa5e57e5b3d65de49f238562c04b96ae715ec624969e,models/lstm_risk5.0_turn0.005/seed44/best.pt

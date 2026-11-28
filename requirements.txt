@@ -4,3 +4,12 @@ scipy==1.13.1
 matplotlib==3.9.4
 yfinance==1.2.0
 torch==2.8.0
+# DeepDow 0.2.3 layer dependencies (cvxpy stack) and diffcp build tools.
+cvxpy==1.7.5
+clarabel==0.11.1
+osqp==1.1.3
+scs==3.3.2
+ecos==2.0.14
+threadpoolctl==3.7.0
+pybind11==3.1.0
+wheel==0.48.0

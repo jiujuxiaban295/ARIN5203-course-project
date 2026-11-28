@@ -1,0 +1,18 @@
+2026-11-28T03:50:11.412194+00:00 train 625 weeks, validation 156 weeks, parameters {'transformer': 9350, 'lstm': 6854}
+2026-11-28T03:50:18.928358+00:00 Return only seed=42: best epoch 47/50, validation Sharpe 1.098
+2026-11-28T03:50:26.065999+00:00 Return only seed=43: best epoch 9/50, validation Sharpe 0.691
+2026-11-28T03:50:33.308085+00:00 Return only seed=44: best epoch 38/50, validation Sharpe 0.786
+2026-11-28T03:50:40.507855+00:00 Risk seed=42: best epoch 10/50, validation Sharpe 0.846
+2026-11-28T03:50:47.603847+00:00 Risk seed=43: best epoch 16/50, validation Sharpe 0.959
+2026-11-28T03:50:54.937783+00:00 Risk seed=44: best epoch 7/50, validation Sharpe 0.823
+2026-11-28T03:51:02.118835+00:00 Turnover seed=42: best epoch 16/50, validation Sharpe 0.815
+2026-11-28T03:51:09.271657+00:00 Turnover seed=43: best epoch 13/50, validation Sharpe 0.658
+2026-11-28T03:51:16.447548+00:00 Turnover seed=44: best epoch 25/50, validation Sharpe 0.730
+2026-11-28T03:51:23.590014+00:00 Risk + Turnover seed=42: best epoch 27/50, validation Sharpe 1.069
+2026-11-28T03:51:30.739001+00:00 Risk + Turnover seed=43: best epoch 39/50, validation Sharpe 1.527
+2026-11-28T03:51:37.949791+00:00 Risk + Turnover seed=44: best epoch 45/50, validation Sharpe 1.280
+2026-11-28T03:51:45.545635+00:00 LSTM seed=42: best epoch 41/50, validation Sharpe 1.083
+2026-11-28T03:51:53.172187+00:00 LSTM seed=43: best epoch 23/50, validation Sharpe 1.326
+2026-11-28T03:52:00.784886+00:00 LSTM seed=44: best epoch 26/50, validation Sharpe 1.136
+2026-11-28T03:52:01.248087+00:00 Mean Variance: lambda 1.0 selected on validation
+2026-11-28T03:52:05.287887+00:00 done in 113.9 s

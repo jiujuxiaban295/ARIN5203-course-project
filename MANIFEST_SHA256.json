@@ -1,7 +1,7 @@
 {
   "FINAL_PROPOSAL_ALIGNMENT.md": "65c44e9686e6c5cfe9f632d0d8f4cb1b24b76fa10ec0719541f0d3ac7d9039a5",
   "MILESTONE_README.md": "9a66f74a0d62703b478bdcae5855de1682a020d34e995f513d972adbcab466e2",
-  "baseline.py": "cfaea19a64cf591e9ee985ffc0933ec682eeeaff18ee2e13cde1beee18f93a82",
+  "baseline.py": "b68867d316de95cc337ea0f09c69ca965b37bf5c68dbd70cf6ccff3c51ad4a5c",
   "data/final_proposal/ARIN5203_Proposal.pdf": "312e79304eb201a3dc5ff5c84bfef139cb8e159d3a46a4c24743ea854e2d67db",
   "data/final_proposal/adjusted_close.csv": "7cddfbe3103793ed764ec71ce5573118c7662379303a0eec7f263ee61f6aaf7a",
   "data/final_proposal/adjusted_open.csv": "c759b521760efb99ad27f14b53341c0ad7fcaa5b2479461236b2f5e6ee6a5e38",
@@ -154,6 +154,6 @@
   "tools/build_report.py": "214e5069f88ed785d13416ce81bb45b9fe0cf7881c1b298c900337aa8f522d1f",
   "tools/verify_package.py": "b3153de90e90f5848078edbd04bbbfc6e5d9ca71716489614b6d0fabd76a140e",
   "transformer_ablation.py": "4e5f987b4ebbbb793776091af7c5e0440336aa819f3fa812324446b9dccf2d44",
-  "transformer_baseline.py": "ce4078cd6db349990954ffdccb703cd015d7677eae6cd17aab6437e290aee172",
+  "transformer_baseline.py": "8a684a66e2a6b695aed7b0af4fd205caa5c1fc991733cee2abeb0d680eda6eb4",
   "verification.json": "6516eb34080227fdec78419fb9787a888cf259f2f0eb04372de5cd75e4010108"
 }

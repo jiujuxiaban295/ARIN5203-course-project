@@ -11,7 +11,8 @@ import final_experiment as fe
 from final_proposal_experiment import ASSETS, SPLITS, weekly_samples
 
 PROTOCOL = dict(fe.PROTOCOL, seeds=[42], epochs=1,
-                candidates=[fe.CANDIDATES[0], fe.CANDIDATES[3]])
+                candidates=[fe.CANDIDATES[0], fe.CANDIDATES[3], fe.CANDIDATES[4]])
+METHODS = {'Return only', 'Risk + Turnover', 'LSTM', 'Equal Weight', 'Minimum Variance', 'Mean Variance'}
 STATS = dict(placeholder='unit test only')
 
 
@@ -115,7 +116,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(protocol['seen_data_end'], '2020-12-31')
         self.assertFalse(protocol['final_test_used'])
         metrics = pd.read_csv(self.trained/'validation_metrics.csv')
-        self.assertEqual(set(metrics.method), {'Return only', 'Risk + Turnover', 'Equal Weight', 'Minimum Variance'})
+        self.assertEqual(set(metrics.method), METHODS)
 
     def test_train_refuses_to_overwrite(self):
         with self.assertRaises(FileExistsError):
@@ -130,7 +131,8 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fe.freeze(run, statistics=None)
             manifest = fe.freeze(run, statistics=STATS)
-            self.assertEqual(len(manifest['checkpoints']), 2)
+            self.assertEqual(len(manifest['checkpoints']), 3)
+            self.assertIn(manifest['baseline_params']['Mean Variance'], fe.MEAN_VARIANCE['grid'])
             with self.assertRaises(FileExistsError):
                 fe.freeze(run, statistics=STATS)
             frozen = tree(run)
@@ -138,7 +140,7 @@ class PipelineTests(unittest.TestCase):
             result = fe.test(run, *self.data)
             # The test stage only adds its log and attempt folder; nothing frozen changes.
             self.assertEqual(tree(run, skip={'test', 'test_access_log.jsonl'}), frozen)
-            self.assertEqual(set(result.method), {'Return only', 'Risk + Turnover', 'Equal Weight', 'Minimum Variance'})
+            self.assertEqual(set(result.method), METHODS)
             self.assertEqual(sorted(result.cost_bps.unique()), [0, 10, 25])
             daily = pd.read_csv(run/'test/attempt1/test_daily_returns.csv', parse_dates=['date', 'period_start'])
             self.assertTrue((daily.period_start >= pd.Timestamp('2021-01-01')).all())

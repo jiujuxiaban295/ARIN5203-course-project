@@ -36,13 +36,30 @@ def download():
     (folder / 'metadata.json').write_text(json.dumps(metadata, indent=2))
 
 
-def target_weights(history, method):
+def target_weights(history, method, risk_aversion=None):
+    """Long-only, fully invested weights from a (days, assets) daily simple-return history.
+
+    'Equal Weight': 1/N. 'Minimum Variance': min w'Sw. 'Mean Variance': min l*w'Sw - m'w,
+    with m and S both annualized (x252). Because both terms scale by 252, the solution equals
+    the one from daily m and S, so l is unit-consistent either way. Solver failure raises;
+    there is no silent fallback to equal weight.
+    """
     n = history.shape[1]
     if method == 'Equal Weight':
         return np.ones(n) / n
     cov = np.cov(history, rowvar=False) * 252
-    result = minimize(lambda w: w @ cov @ w, np.ones(n) / n,
-                      jac=lambda w: 2 * cov @ w, method='SLSQP',
+    if method == 'Minimum Variance':
+        objective, gradient = (lambda w: w @ cov @ w), (lambda w: 2 * cov @ w)
+    elif method == 'Mean Variance':
+        if risk_aversion is None or not risk_aversion > 0:
+            raise ValueError('Mean Variance needs a positive risk_aversion')
+        mu = history.mean(axis=0) * 252
+        objective = lambda w: risk_aversion * (w @ cov @ w) - mu @ w
+        gradient = lambda w: 2 * risk_aversion * (cov @ w) - mu
+    else:
+        raise ValueError(f'Unknown allocation method: {method!r}')
+    result = minimize(objective, np.ones(n) / n,
+                      jac=gradient, method='SLSQP',
                       bounds=[(0, 1)] * n,
                       constraints=[dict(type='eq', fun=lambda w: w.sum() - 1,
                                         jac=lambda w: np.ones(n))],

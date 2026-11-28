@@ -24,7 +24,9 @@ import numpy as np
 import pandas as pd
 import torch
 from baseline import ROOT, target_weights
-from transformer_baseline import PortfolioTransformer, infer
+from deepdow.data import InRAMDataset
+from deepdow.layers import SoftmaxAllocator
+from transformer_baseline import PortfolioLSTM, PortfolioTransformer, infer
 from final_proposal_experiment import (ASSETS, DATA, SPLITS, backtest_weekly, metric, rf_returns,
                                        state_hash, train_candidate, weekly_samples, weeks)
 
@@ -37,8 +39,21 @@ SOURCES = ['final_experiment.py', 'final_proposal_experiment.py', 'baseline.py',
 CANDIDATES = [dict(method='Return only', arch='transformer', risk=0., turnover=0.),
               dict(method='Risk', arch='transformer', risk=5., turnover=0.),
               dict(method='Turnover', arch='transformer', risk=0., turnover=.005),
-              dict(method='Risk + Turnover', arch='transformer', risk=5., turnover=.005)]
-BASELINES = ['Equal Weight', 'Minimum Variance']
+              dict(method='Risk + Turnover', arch='transformer', risk=5., turnover=.005),
+              # Architecture control: same joint objective and coefficients, no separate search.
+              dict(method='LSTM', arch='lstm', risk=5., turnover=.005)]
+BASELINES = ['Equal Weight', 'Minimum Variance', 'Mean Variance']
+MEAN_VARIANCE = dict(grid=[1., 5., 10.], estimation_window_days=60,
+                     units='daily simple returns; mu and Sigma both x252 (argmin unchanged by the scale)',
+                     objective='min lambda * w\'Sigma w - mu\'w, w >= 0, sum w = 1, SLSQP; failure raises',
+                     selection='max validation net excess Sharpe at 10 bps; ties keep the smaller lambda')
+DEEPDOW = dict(version='0.2.3',
+               components=['deepdow.data.InRAMDataset: holds every weekly sample; all training blocks '
+                           'and inference batches are sliced from it',
+                           'deepdow.layers.SoftmaxAllocator (analytical, temperature 1): output '
+                           'allocation layer of both networks'],
+               not_used='DeepDow losses (sample-independent, no turnover), random loaders (break '
+                        'contiguous weekly blocks), benchmarks; our backtester and objective are used')
 PROTOCOL = dict(seeds=[42, 43, 44], epochs=50, learning_rate=.001, optimizer='Adam',
                 block_weeks=26, gradient_clip=1., costs_bps=COSTS, splits=SPLITS,
                 candidates=CANDIDATES, baselines=BASELINES,
@@ -49,16 +64,57 @@ PROTOCOL = dict(seeds=[42, 43, 44], epochs=50, learning_rate=.001, optimizer='Ad
                 boundary_rule='exclude any whole weekly target whose start/end lie in different splits',
                 initial_holdings='equal weight at the first execution of each evaluated split',
                 risk_free='FRED DTB3, strictly prior-date quote, 91-day discount-price accrual proxy',
+                mean_variance=MEAN_VARIANCE, deepdow=DEEPDOW,
                 models={'transformer': dict(layers=1, d_model=32, heads=4, feedforward=64,
-                                            dropout=0., inputs=18, outputs=6)})
+                                            dropout=0., inputs=18, outputs=6),
+                        'lstm': dict(layers=1, hidden=32, inputs=18, outputs=6)})
 # The statistical protocol is fixed in phase 4; freezing is refused until it is set.
 STATISTICS = None
 
 
 def make_model(arch):
+    allocator = SoftmaxAllocator(temperature=1, formulation='analytical')
     if arch == 'transformer':
-        return PortfolioTransformer(dropout=0., n_assets=6)
+        return PortfolioTransformer(dropout=0., n_assets=6, allocator=allocator)
+    if arch == 'lstm':
+        return PortfolioLSTM(n_assets=6, hidden=32, allocator=allocator)
     raise ValueError(f'Unknown architecture: {arch}')
+
+
+def parameter_count(arch):
+    return sum(p.numel() for p in make_model(arch).parameters())
+
+
+class DeepDowSamples:
+    """Weekly samples stored in deepdow.data.InRAMDataset as (n, 3 channels, 60 days, 6 assets).
+
+    `x[a:b]` and `y[a:b]` slice the DeepDow dataset and convert back to the (n, 60, 18) input and
+    (n, 6) weekly target (target channel 0) the models and objective use. Column j of the 18 features is channel j // 6,
+    asset j % 6, matching transformer_baseline.features.
+    """
+    def __init__(self, x, y, dates):
+        n = len(x)
+        features = x.numpy().reshape(n, 60, 3, 6).transpose(0, 2, 1, 3).copy()
+        # InRAMDataset needs as many target channels as input channels; following DeepDow's
+        # convention the return target is channel 0, and channels 1-2 are unused zeros.
+        targets = np.zeros((n, 3, 1, 6), dtype=np.float32)
+        targets[:, 0, 0] = y.numpy()
+        self.dataset = InRAMDataset(features, targets, timestamps=list(dates), asset_names=ASSETS)
+        self.x, self.y = _View(self.dataset, 'x'), _View(self.dataset, 'y')
+
+
+class _View:
+    def __init__(self, dataset, part):
+        self.dataset, self.part = dataset, part
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, key):
+        features, targets, _, _ = self.dataset[key]
+        if self.part == 'x':
+            return features.permute(0, 2, 1, 3).reshape(len(features), 60, 18)
+        return targets[:, 0, 0]
 
 
 def slug(candidate):
@@ -137,11 +193,38 @@ def load_scaler(path):
     return pd.Series(saved['mean'], index=index), pd.Series(saved['std'], index=index)
 
 
-def baseline_weights(close, schedule, method):
+def baseline_weights(close, schedule, method, risk_aversion=None):
     """Uses the 60 close-to-close returns ending at the signal close."""
     r = close.pct_change(fill_method=None)
-    return np.stack([target_weights(r.iloc[int(w.start)-60:int(w.start)].to_numpy(), method)
-                     for _, w in schedule.iterrows()])
+    out = []
+    for _, w in schedule.iterrows():
+        try:
+            out.append(target_weights(r.iloc[int(w.start)-60:int(w.start)].to_numpy(), method, risk_aversion))
+        except RuntimeError as error:
+            raise RuntimeError(f'{method} (lambda={risk_aversion}) failed for execution '
+                               f'{w.execution_date.date()}: {error}') from error
+    return np.stack(out)
+
+
+def select_mean_variance(close, opening, schedule, rf, grid):
+    """Pick lambda on validation only; returns (lambda, weights, table of every candidate)."""
+    rows, paths = [], {}
+    for value in grid:
+        paths[value] = baseline_weights(close, schedule, 'Mean Variance', value)
+        rows.append(dict(risk_aversion=value, **metric(backtest_weekly(opening, schedule, paths[value], rf, 10))))
+    table = pd.DataFrame(rows)
+    best = float(table.risk_aversion[table.net_sharpe.idxmax()])
+    return best, paths[best], table
+
+
+def baseline_params(protocol):
+    return {'Mean Variance': protocol['mean_variance']['selected_risk_aversion']}
+
+
+def log(run_dir, message):
+    print(message, flush=True)
+    with (run_dir/'train_log.txt').open('a') as handle:
+        handle.write(f'{now()} {message}\n')
 
 
 def evaluate(split, opening, schedule, strategies, rf, folder):
@@ -174,16 +257,32 @@ def train(run_dir, close, opening, rates, protocol=PROTOCOL):
     torch.set_num_threads(2); torch.use_deterministic_algorithms(True)
     x, y, schedule, mean, std = weekly_samples(close, opening)
     is_train = schedule.split.eq('train').to_numpy()
-    tx, ty, vx = x[is_train], y[is_train], x[~is_train]
     vs = schedule.loc[~is_train].reset_index(drop=True)
+    # Every training block and validation batch is sliced from DeepDow's InRAMDataset.
+    train_set = DeepDowSamples(x[is_train], y[is_train], schedule.execution_date[is_train])
+    valid_set = DeepDowSamples(x[~is_train], y[~is_train], vs.execution_date)
+    tx, ty, vx = train_set.x, train_set.y, valid_set.x[:]
     rf = rf_returns(opening.index[opening.index >= pd.Timestamp(SPLITS['validation'][0])], rates)
     run_dir.mkdir(parents=True)
     save_scaler(run_dir/'scaler.json', mean, std)
     schedule.to_csv(run_dir/'weekly_schedule_train_validation.csv', index=False)
     record = dict(protocol, created_at=now(), git=git_state(), sources=source_hashes(),
                   seen_data_end=VALIDATION_END, seen_data=data_digest(close, opening, rates, VALIDATION_END),
-                  schedule=schedule_summary(close.index, schedule), final_test_used=False)
+                  schedule=schedule_summary(close.index, schedule), final_test_used=False,
+                  parameter_counts={a: parameter_count(a) for a in {c['arch'] for c in protocol['candidates']}})
     (run_dir/'experiment_protocol.json').write_text(json.dumps(record, indent=2))
+    try:
+        _train_models(run_dir, record, close, opening, rf, vs, tx, ty, vx, mean, std)
+    except Exception as error:
+        import traceback
+        log(run_dir, 'FAILED: ' + ''.join(traceback.format_exception(type(error), error, error.__traceback__)))
+        raise
+    return run_dir
+
+
+def _train_models(run_dir, record, close, opening, rf, vs, tx, ty, vx, mean, std):
+    protocol = record
+    log(run_dir, f"train {len(tx)} weeks, validation {len(vs)} weeks, parameters {record['parameter_counts']}")
     strategies, training, init_hashes, begin = {}, [], {}, time.time()
     for candidate in protocol['candidates']:
         for seed in protocol['seeds']:
@@ -205,14 +304,22 @@ def train(run_dir, close, opening, rates, protocol=PROTOCOL):
                                  best_at_last_epoch=epoch == protocol['epochs'],
                                  validation_sharpe_10bps=best, initial_hash=digest,
                                  checkpoint=str((folder/'best.pt').relative_to(run_dir))))
-            print(f"{candidate['method']} seed={seed}: epoch {epoch}, Sharpe {best:.3f}", flush=True)
+            log(run_dir, f"{candidate['method']} seed={seed}: best epoch {epoch}/{protocol['epochs']}, "
+                         f"validation Sharpe {best:.3f}")
     for method in protocol['baselines']:
-        strategies[(method, -1)] = baseline_weights(close, vs, method)
+        if method == 'Mean Variance':
+            value, weights, table = select_mean_variance(close, opening, vs, rf, protocol['mean_variance']['grid'])
+            table.to_csv(run_dir/'mean_variance_selection.csv', index=False)
+            record['mean_variance'] = dict(protocol['mean_variance'], selected_risk_aversion=value)
+            log(run_dir, f'Mean Variance: lambda {value} selected on validation')
+            strategies[(method, -1)] = weights
+        else:
+            strategies[(method, -1)] = baseline_weights(close, vs, method)
     pd.DataFrame(training).to_csv(run_dir/'training_summary.csv', index=False)
     evaluate('validation', opening, vs, strategies, rf, run_dir)
     record['runtime_seconds'] = time.time() - begin
     (run_dir/'experiment_protocol.json').write_text(json.dumps(record, indent=2))
-    return run_dir
+    log(run_dir, f"done in {record['runtime_seconds']:.1f} s")
 
 
 def freeze(run_dir, statistics=STATISTICS):
@@ -231,7 +338,9 @@ def freeze(run_dir, statistics=STATISTICS):
                     protocol_sha256=sha256(run_dir/'experiment_protocol.json'),
                     scaler_sha256=sha256(run_dir/'scaler.json'),
                     validation_metrics_sha256=sha256(run_dir/'validation_metrics.csv'),
-                    checkpoints=checkpoints, baselines=protocol['baselines'], statistics=statistics,
+                    checkpoints=checkpoints, baselines=protocol['baselines'],
+                    baseline_params=baseline_params(protocol) if 'Mean Variance' in protocol['baselines'] else {},
+                    statistics=statistics,
                     final_test_used=False)
     if (DATA/'metadata.json').exists():
         manifest['data_files'] = file_hashes()
@@ -259,15 +368,16 @@ def test(run_dir, close, opening, rates, allow_code_change=None):
     changed = sorted(k for k, v in source_hashes().items() if manifest['sources'].get(k) != v)
     if changed and not allow_code_change:
         raise ValueError(f'Source changed after freeze: {changed}; pass a disclosed reason to proceed')
-    log = run_dir/'test_access_log.jsonl'
-    attempt = (len(log.read_text().splitlines()) if log.exists() else 0) + 1
+    access = run_dir/'test_access_log.jsonl'
+    attempt = (len(access.read_text().splitlines()) if access.exists() else 0) + 1
     entry = dict(attempt=attempt, accessed_at=now(), git=git_state(), changed_sources=changed,
                  reason=allow_code_change, manifest_sha256=sha256(path))
-    with log.open('a') as handle:
+    with access.open('a') as handle:
         handle.write(json.dumps(entry) + '\n')
 
     mean, std = load_scaler(run_dir/'scaler.json')
-    x, _, schedule, _, _ = weekly_samples(close, opening, splits=('test',), scaler=(mean, std))
+    x, y, schedule, _, _ = weekly_samples(close, opening, splits=('test',), scaler=(mean, std))
+    x = DeepDowSamples(x, y, schedule.execution_date).x[:]
     rf = rf_returns(opening.index[opening.index >= pd.Timestamp(SPLITS['test'][0])], rates)
     torch.set_num_threads(2)
     strategies = {}
@@ -278,7 +388,8 @@ def test(run_dir, close, opening, rates, allow_code_change=None):
         model = make_model(saved['arch']); model.load_state_dict(saved['state_dict'])
         strategies[(item['method'], int(item['seed']))] = infer(model, x)
     for method in manifest['baselines']:
-        strategies[(method, -1)] = baseline_weights(close, schedule, method)
+        strategies[(method, -1)] = baseline_weights(close, schedule, method,
+                                                    manifest['baseline_params'].get(method))
     folder = run_dir/'test'/f'attempt{attempt}'
     folder.mkdir(parents=True)
     schedule.to_csv(folder/'weekly_schedule_test.csv', index=False)

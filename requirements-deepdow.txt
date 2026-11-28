@@ -1,0 +1,12 @@
+# Install AFTER requirements.txt, in one command:
+#   python -m pip install --no-build-isolation --no-deps -r requirements-deepdow.txt
+# --no-build-isolation: diffcp has no wheel for Python 3.9 on macOS arm64 and its isolated build
+#   tries to compile an old numpy; this builds it against the installed numpy 2.0.2 instead.
+# --no-deps: deepdow also declares mlflow, tensorboard, seaborn and tqdm, which are only needed by
+#   deepdow.experiments / callbacks / visualize. This project imports only deepdow.data and
+#   deepdow.layers, whose imports are satisfied by requirements.txt.
+# cvxpylayers 0.1.6 is the newest release that accepts diffcp 1.0.x (0.1.9 needs diffcp>=1.1,
+#   which requires Python >= 3.10).
+diffcp==1.0.23
+cvxpylayers==0.1.6
+deepdow==0.2.3

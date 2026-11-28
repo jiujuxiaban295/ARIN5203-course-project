@@ -41,8 +41,11 @@ def samples(prices, mean=None, std=None):
 
 
 class PortfolioTransformer(nn.Module):
-    def __init__(self, dropout=.1, n_assets=5):
+    """allocator=None keeps the milestone torch.softmax head; the final runs pass DeepDow's
+    SoftmaxAllocator, which has no parameters, so checkpoints load either way."""
+    def __init__(self, dropout=.1, n_assets=5, allocator=None):
         super().__init__()
+        self.allocator = allocator
         self.projection = nn.Linear(3*n_assets, 32)
         positions = torch.arange(60).unsqueeze(1)
         div = torch.exp(torch.arange(0, 32, 2) * (-np.log(10000.)/32))
@@ -58,7 +61,22 @@ class PortfolioTransformer(nn.Module):
     def forward(self, x):
         # Every token is already historical at the signal close; no future token.
         h = self.encoder(self.projection(x) + self.position)
-        return torch.softmax(self.head(h[:, -1]), dim=-1)
+        logits = self.head(h[:, -1])
+        return torch.softmax(logits, dim=-1) if self.allocator is None else self.allocator(logits)
+
+
+class PortfolioLSTM(nn.Module):
+    """Architecture control: same 60 x 18 input, one LSTM layer, last hidden state to weights."""
+    def __init__(self, n_assets=6, hidden=32, allocator=None):
+        super().__init__()
+        self.lstm = nn.LSTM(3*n_assets, hidden, num_layers=1, batch_first=True)
+        self.head = nn.Linear(hidden, n_assets)
+        self.allocator = allocator
+
+    def forward(self, x):
+        h, _ = self.lstm(x)
+        logits = self.head(h[:, -1])
+        return torch.softmax(logits, dim=-1) if self.allocator is None else self.allocator(logits)
 
 
 def infer(model, x):
