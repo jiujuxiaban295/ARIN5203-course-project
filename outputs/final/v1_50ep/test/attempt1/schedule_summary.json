@@ -1,0 +1,17 @@
+{
+  "test": {
+    "weeks": 260,
+    "first_execution": "2021-01-04",
+    "last_holding_end": "2025-12-29"
+  },
+  "excluded_boundary_weeks": [
+    {
+      "start": "2017-12-26",
+      "end": "2018-01-02"
+    },
+    {
+      "start": "2020-12-28",
+      "end": "2021-01-04"
+    }
+  ]
+}
