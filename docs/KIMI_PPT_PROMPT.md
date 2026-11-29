@@ -14,6 +14,13 @@ generating the deck. Part B carries the required slide wording, the exact 10 bps
 comparison table, the frozen statistical intervals and the speaker scripts; the deck
 must reproduce that material verbatim. Do not paste Part A on its own.
 
+**Before sending the prompt, attach the existing figure file
+`final_report/figures/test_wealth.png` to the Kimi message.** Kimi cannot open a
+local file path, so the path alone gives it no image to place. The attached
+`test_wealth.png` is the original frozen main-result figure; Kimi must place that
+exact image, unchanged, on Slide 4 and must not redraw, crop, recolour or otherwise
+alter it.
+
 > You are building a 6-slide academic presentation for the ARIN5203 final project
 > *End-to-End Deep Portfolio Optimization with Risk- and Turnover-Aware Objectives*
 > by Yiyang Lu, Jin Ziqi and Jingran Li.
@@ -60,9 +67,11 @@ must reproduce that material verbatim. Do not paste Part A on its own.
 > - For each slide, produce: slide title, on-slide bullet text, visual or table,
 >   speaker notes, and the English script.
 > - Keep the required wording on Slides 4, 5 and 6 verbatim.
-> - The source for the main result figure is
->   `final_report/figures/test_wealth.pdf` (or `final_report/figures/test_wealth.png`).
->   Reproduce it unchanged; do not redraw or alter axes, intervals or colours.
+> - The main result figure is supplied as the attached image file
+>   `test_wealth.png` (the raster copy of `final_report/figures/test_wealth.pdf`).
+>   Place that attached image on Slide 4 unchanged; do not redraw or alter axes,
+>   intervals or colours. If the attachment is missing, stop and ask for it rather
+>   than reconstructing the figure.
 
 ---
 
@@ -158,8 +167,9 @@ alone.
 ### Slide 4 — Frozen Test Results and Statistical Inference (50 s)
 
 **On slide**
-- Main result figure: `final_report/figures/test_wealth.pdf`
-  (or `test_wealth.png`), reproduced unchanged.
+- Main result figure: place the **attached** `test_wealth.png` unchanged on this
+  slide (the presenter attaches the file to the Kimi message; the path
+  `final_report/figures/test_wealth.png` is only its location in the repository).
 - Keep the original 10 bps results and statistical intervals unchanged:
   Risk+Turnover `-0.04`, Return only `0.26`, Equal weight `0.29`,
   Turnover `0.51`, LSTM `-0.19` (net excess Sharpe).
@@ -171,9 +181,9 @@ alone.
 - Explicit note: SPY buy-and-hold is **not** added to the primary test or to the
   Holm correction.
 
-**Visual:** the frozen wealth/drawdown figure on the left; the five Sharpe numbers
-and the primary-contrast line on the right. Keep the original statistical
-intervals exactly as in the report. Do not place SPY in the figure.
+**Visual:** use the attached `test_wealth.png` on the left; the five Sharpe numbers
+and the primary-contrast line on the right. Keep the original statistical intervals
+exactly as in the report. Do not place SPY in the figure.
 
 **Speaker notes:** State the negative result first. The confidence interval
 includes zero; "not significant" is not "equivalent". The Turnover sentence is
@@ -271,13 +281,16 @@ items.
 
 ## Part C — Final Checks for the Presenter
 
-1. The deck has exactly 6 slides and the rehearsal is under 4 minutes.
-2. Total English script is 480–540 words and the per-slide time budget sums to
+1. Attach `final_report/figures/test_wealth.png` to the Kimi message before sending
+   it, and confirm Kimi placed that attached image unchanged on Slide 4 (a typed
+   local path is not enough — Kimi cannot open it).
+2. The deck has exactly 6 slides and the rehearsal is under 4 minutes.
+3. Total English script is 480–540 words and the per-slide time budget sums to
    3 min 55 s.
-3. Slide 4 reproduces the frozen figure and the original intervals unchanged; SPY
+4. Slide 4 reproduces the frozen figure and the original intervals unchanged; SPY
    is absent from the primary test and from the Holm correction.
-4. Slide 5 contains the exact table, takeaway and annotation; the volatility note
+5. Slide 5 contains the exact table, takeaway and annotation; the volatility note
    and the cost-sensitivity numbers live in the speaker notes.
-5. Slide 6 uses the exact first and second takeaways and the exact future-work line.
-6. Every number traces to this document, `final_report/tables/` or the report;
+6. Slide 6 uses the exact first and second takeaways and the exact future-work line.
+7. Every number traces to this document, `final_report/tables/` or the report;
    no significance claim is made anywhere.
