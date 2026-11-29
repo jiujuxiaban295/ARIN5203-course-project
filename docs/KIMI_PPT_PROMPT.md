@@ -9,7 +9,10 @@ the speaker must not invent, round differently, or reinterpret them.
 
 ## Part A — Global Kimi PPT Prompt Instructions
 
-Copy this block into Kimi when generating the deck.
+Copy this block **together with all of Part B below** into the same Kimi prompt when
+generating the deck. Part B carries the required slide wording, the exact 10 bps
+comparison table, the frozen statistical intervals and the speaker scripts; the deck
+must reproduce that material verbatim. Do not paste Part A on its own.
 
 > You are building a 6-slide academic presentation for the ARIN5203 final project
 > *End-to-End Deep Portfolio Optimization with Risk- and Turnover-Aware Objectives*
@@ -64,6 +67,9 @@ Copy this block into Kimi when generating the deck.
 ---
 
 ## Part B — Slide-by-Slide Content
+
+Include this entire part in the same Kimi prompt as Part A; it is the source material
+the prompt above asks Kimi to reproduce.
 
 ### Slide 1 — Title and Research Question (25 s)
 
