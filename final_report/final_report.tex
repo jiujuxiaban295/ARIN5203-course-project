@@ -43,7 +43,7 @@ bootstrap gives a Sharpe difference of \PrimDelta{} (95\% CI [\PrimLo, \PrimHi])
 unpenalized model, so we find no evidence that the joint penalty helps; no secondary contrast is
 significant after Holm correction. Across the fifteen trained networks, validation and test Sharpe
 ratios have a rank correlation of \Spearman{}. The turnover penalty alone cut weekly turnover from
-\TurnRet{} to \TurnTurn{} and had the highest test Sharpe of our strategies at every cost level,
+\TurnRet{} to \TurnTurn{} and had the highest test Sharpe among the strategies in the frozen comparison at every cost level,
 but it held mostly SPY and, in a post-hoc check, trailed SPY buy-and-hold (\SpySharpe). The results
 are consistent with validation-selection overfitting and a change in market conditions, but this
 experiment does not isolate their relative contributions.
@@ -254,7 +254,7 @@ lines are deterministic baselines.}
 \end{figure*}
 
 Table~\ref{tab:main} and Figure~\ref{fig:wealth} give the test results. With 10 bps costs, the
-Turnover arm had the highest net excess Sharpe (\TestTurn), followed by equal weight (\TestEW) and
+Turnover arm had the highest net excess Sharpe in the frozen comparison (\TestTurn), followed by equal weight (\TestEW) and
 Return only (\TestRet). Risk+Turnover (\TestRT) and the LSTM (\TestLSTM) were below zero, as were
 minimum and mean variance. The ordering on validation data was almost the reverse: Risk+Turnover
 (\ValRT) and the LSTM (\ValLSTM) were first and second, and equal weight (\ValEW) was below every
@@ -358,8 +358,8 @@ DTB3 accrual and cost model, starting from the same equal-weight holdings, so it
 first execution (Table~\ref{tab:spy}). This check was added after the test results were seen and is
 not part of the frozen protocol. SPY buy-and-hold earned \SpyRet\% a year with a net excess Sharpe of
 \SpySharpe{} at 10 bps, above all three Turnover seeds (\TurnSharpeMin--\TurnSharpeMax) and above
-every other strategy in this study; its maximum drawdown was also smaller than the Turnover arm's. On this test period the
-network therefore shows no incremental value over holding SPY directly. A plausible reading is that
+every other strategy in this study; its maximum drawdown was also smaller than the Turnover arm's.
+On this test period, the network did not improve annualized return or net excess Sharpe over SPY buy-and-hold. A plausible reading is that
 the turnover penalty made trading costly in training and the network settled on a nearly static
 equity position, but we did not test this mechanism.
 
