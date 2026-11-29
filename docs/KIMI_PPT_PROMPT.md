@@ -81,12 +81,12 @@ highlighted line.
 **Speaker notes:** Open by naming the question, not the result. The talk is about
 whether the *training objective* shapes an end-to-end portfolio network.
 
-**English script (~55 words):**
-> This project asks a simple question about end-to-end portfolio optimization.
-> When a Transformer maps market history directly to portfolio weights, does the
-> training objective matter? Specifically, does adding a variance penalty, a
-> turnover penalty, or both improve out-of-sample performance compared with
-> training on returns alone? We study that question on six ETFs from 2006 to 2025.
+**English script (~50 words):**
+> This project asks a simple question. When a Transformer maps market history
+> directly to portfolio weights, does the training objective matter? Specifically,
+> does adding a variance penalty, a turnover penalty, or both improve out-of-sample
+> performance compared with training on returns alone? We study six ETFs from 2006
+> to 2025.
 
 ---
 
@@ -107,7 +107,7 @@ dates, plus a one-line protocol banner.
 **Speaker notes:** Emphasise the one-shot test and the honest disclosure of prior
 team exposure. Do not call the test period a clean holdout.
 
-**English script (~90 words):**
+**English script (~100 words):**
 > We use six ETFs covering U.S., developed and emerging equities, intermediate and
 > long Treasuries, and gold. Training covers 2006 to 2017, or 625 weeks; validation
 > covers 2018 to 2020, or 156 weeks; the test period covers 2021 to 2025, or 260
@@ -138,15 +138,14 @@ The Holm correction covers four secondary contrasts; the primary contrast stands
 alone.
 
 **English script (~95 words):**
-> The main model is a small Transformer with 9,350 parameters. We train it under a
-> two-by-two factorial design: a variance penalty of zero or five, crossed with a
-> turnover penalty of zero or 0.005. That gives four objectives: neither penalty,
-> variance only, turnover only, and both. We add an LSTM with 6,854 parameters as
-> an architecture control, and compare against equal weight, minimum variance and
-> mean variance. Each neural configuration uses three seeds: 42, 43 and 44.
-> Inference uses a paired Ledoit–Wolf studentized circular-block bootstrap with
-> block length 20 and 4,999 resamples, with Holm correction across the four
-> secondary contrasts.
+> The main model is a 9,350-parameter Transformer. We train it under a two-by-two
+> factorial design: a variance penalty of zero or five, crossed with a turnover
+> penalty of zero or 0.005. That gives four objectives: neither, variance only,
+> turnover only, and both. We add a 6,854-parameter LSTM as an architecture
+> control and compare against equal weight, minimum variance and mean variance.
+> Each neural configuration uses three seeds: 42, 43 and 44. Inference uses a
+> paired Ledoit–Wolf studentized circular-block bootstrap with block length 20 and
+> 4,999 resamples, with Holm correction across the four secondary contrasts.
 
 ---
 
@@ -174,16 +173,16 @@ intervals exactly as in the report. Do not place SPY in the figure.
 includes zero; "not significant" is not "equivalent". The Turnover sentence is
 required wording and refers only to the frozen set.
 
-**English script (~105 words):**
-> Here are the frozen test results at ten basis points. Risk plus turnover has a
-> net excess Sharpe of minus 0.04. Return only is 0.26, equal weight 0.29, the
-> turnover arm 0.51, and the LSTM minus 0.19. The primary contrast is minus 0.30,
-> with a 95% confidence interval from minus 0.87 to plus 0.27 and p equal to 0.30.
-> We find no evidence that the joint penalty helps. No secondary contrast is
-> significant after Holm correction; for example, versus equal weight it is minus
-> 0.33 with a Holm p of 0.87. Turnover has the highest observed test Sharpe in the
-> frozen comparison; a post-hoc SPY benchmark performs better. SPY is not in the
-> primary test or the Holm correction.
+**English script (~115 words):**
+> Frozen test results at ten basis points. Risk plus turnover has a net excess
+> Sharpe of minus 0.04. Return only is 0.26, equal weight 0.29, the turnover arm
+> 0.51, and the LSTM minus 0.19. The primary contrast is minus 0.30, with a 95%
+> confidence interval from minus 0.87 to plus 0.27 and p equal to 0.30. We find no
+> evidence that the joint penalty helps. No secondary contrast is significant
+> after Holm correction; for example, versus equal weight it is minus 0.33 with a
+> Holm p of 0.87. Turnover has the highest observed test Sharpe in the frozen
+> comparison; a post-hoc SPY benchmark performs better. SPY is not in the primary
+> test or the Holm correction.
 
 ---
 
@@ -221,7 +220,7 @@ cost-sensitivity line chart's numbers into the speaker notes instead of the slid
    cost model, starting from equal-weight holdings, so its only trade is the
    first execution.
 
-**English script (exact, ~71 words):**
+**English script (exact, 64 words):**
 > The turnover penalty reduced average weekly turnover from 0.79 to 0.13, but the network allocated about 87 percent to SPY. We therefore added a post-hoc buy-and-hold check using the same backtest assumptions. SPY achieved a Sharpe of 0.68, compared with 0.51 for the Turnover model. So the model reduced trading, but did not improve return or Sharpe over simply holding SPY in this period.
 
 ---
@@ -233,6 +232,8 @@ cost-sensitivity line chart's numbers into the speaker notes instead of the slid
   stock–bond drawdown with TLT exposure (`49%` for Risk+Turnover, `54%` for the
   LSTM); large seed variance. Consistent with validation-selection overfitting and
   market-regime change; this design cannot separate the two.
+- Conclusions, first takeaway:
+  `The planned tests did not show an improvement from the joint penalty over Return only; no contrast was significant after Holm correction.`
 - Conclusions, second takeaway verbatim:
   `Turnover penalties reduced trading, but the model trailed SPY buy-and-hold in return and Sharpe.`
 - Future work, verbatim:
@@ -242,19 +243,23 @@ cost-sensitivity line chart's numbers into the speaker notes instead of the slid
 single future-work line at the bottom. No new numbers.
 
 **Speaker notes:** Keep the causal claim cautious: the design is consistent with
-both overfitting and regime change, and cannot separate them. The future-work line
-drops the completed SPY diagnostic and keeps only genuinely open items.
+both overfitting and regime change, and cannot separate them. State the negative
+result first: the planned tests did not show an improvement from the joint penalty
+over Return only, and no contrast was significant after Holm correction. The
+future-work line drops the completed SPY diagnostic and keeps only genuinely open
+items.
 
-**English script (~85 words):**
-> The failure analysis points to three things. Validation and test Sharpe ranks are
-> almost reversed, with a Spearman correlation of minus 0.86. In 2022, when stocks
-> and bonds fell together, the TLT exposure hurt: it was 49 percent for Risk plus
-> Turnover and 54 percent for the LSTM. Seed variation was also large. These
-> patterns are consistent with validation-selection overfitting and with a market
-> regime change, although this design cannot separate them. Turnover penalties
-> reduced trading, but the model trailed SPY buy-and-hold in return and Sharpe.
-> Future work is rolling validation, more training seeds, and broader asset
-> universes.
+**English script (~110 words):**
+> Three points from the failure analysis. Validation and test ranks are almost
+> reversed: Spearman minus 0.86. In 2022, when stocks and bonds fell together, the
+> TLT exposure hurt: it was 49 percent for Risk plus Turnover and 54 percent for
+> the LSTM. Seed variation was also large. These patterns are consistent with
+> validation-selection overfitting and regime change, which this design cannot
+> separate. First, the planned tests did not show an improvement from the joint
+> penalty over Return only, and no contrast was significant after Holm correction.
+> Second, turnover penalties reduced trading, but the model trailed SPY buy-and-hold
+> in return and Sharpe. Future work: rolling validation, more training seeds, and
+> broader asset universes.
 
 ---
 
@@ -267,6 +272,6 @@ drops the completed SPY diagnostic and keeps only genuinely open items.
    is absent from the primary test and from the Holm correction.
 4. Slide 5 contains the exact table, takeaway and annotation; the volatility note
    and the cost-sensitivity numbers live in the speaker notes.
-5. Slide 6 uses the exact second takeaway and the exact future-work line.
+5. Slide 6 uses the exact first and second takeaways and the exact future-work line.
 6. Every number traces to this document, `final_report/tables/` or the report;
    no significance claim is made anywhere.

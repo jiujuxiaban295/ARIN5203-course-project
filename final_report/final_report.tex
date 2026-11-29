@@ -78,10 +78,11 @@ untouched holdout; informal influence on subsequent design choices cannot be rul
 
 The answer is negative. The configurations that looked best on validation data (joint penalty,
 LSTM) were among the worst on the test period, and none of the planned contrasts is significant.
-The turnover penalty did reduce trading sharply and was the most cost-robust strategy, which agrees
-in direction with our hypothesis, but the evidence is weak, the learned portfolio holds mostly SPY,
-and a post-hoc check shows it did worse than simply holding SPY. We report these results as they are
-and discuss possible reasons why validation-based selection failed.
+The turnover penalty did reduce trading sharply and had a higher net excess Sharpe than Return only
+at every cost level, which agrees in direction with our hypothesis, but the evidence is weak, the
+learned portfolio holds mostly SPY, and a post-hoc check shows it did worse than simply holding SPY.
+We report these results as they are and discuss possible reasons why validation-based selection
+failed.
 
 %-------------------------------------------------------------------------
 \section{Related Work}
